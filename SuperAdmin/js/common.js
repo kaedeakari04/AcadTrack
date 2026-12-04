@@ -1,6 +1,6 @@
 // common.js: shared by every AcadTrack page (sign-in, sidebar, top bar, current school year).
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.45.4';
-import { SUPABASE_URL, SUPABASE_ANON_KEY, DEV_EMAIL, DEV_PASSWORD } from './config.js';
+import { SUPABASE_URL, SUPABASE_ANON_KEY } from './config.js';
 
 export const sb = createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
 export const $ = (s) => document.querySelector(s);
@@ -22,7 +22,7 @@ const NAV = {
     ['Learners', [['Learner Search', '', 'learner-search.html'], ['All Learners', 'View Only', 'learners.html']]],
     ['School', [['Enrollment', 'View Only', 'enrollment.html'], ['School Forms', 'View Only', 'forms.html'], ['Documents', 'View Only', 'documents.html'], ['Completeness & Alerts', 'School-wide', 'school.html'], ['Reports', 'All Reports', 'reports.html']]],
     ['PEAC', [['PEAC Records', '', 'peac.html'], ['PEAC Access', '', 'peac-access.html']]],
-    ['Finance', [['Payments', 'View Only', 'finance.html'], ['Fee Plans', '', 'finance.html'], ['Financial Holds', 'View Only', 'finance.html']]],
+    ['Finance', [['Transactions', '', 'finance.html'], ['Fee Plans', '', 'fee-plans.html'], ['Financial Holds', '', 'financial-holds.html']]],
     ['Administration', [['Users & Roles', '', 'security.html'], ['Settings', '', 'settings.html'], ['Audit Logs', '', 'security.html']]],
   ],
   admin: [
@@ -78,8 +78,9 @@ export function renderNav(role, ctx) {
 
   $('#nav').innerHTML = groups.map(([title, items]) => {
     if (!title) return items.map((i) => link(i, icon('Dashboard'))).join('');   // Dashboard: plain link
-    const open = items.some((i) => i[2] === page) ? ' open' : '';
-    return `<details class="dd"${open}><summary class="nav">${icon(title)}<span class="t">${esc(title)}</span></summary>` +
+    const active = items.some((i) => i[2] === page);
+    const open = active ? ' open' : '';
+    return `<details class="dd"${open}><summary class="nav${active ? ' grp-on' : ''}">${icon(title)}<span class="t">${esc(title)}</span></summary>` +
       `<div class="dd-items">${items.map((i) => link(i)).join('')}</div></details>`;
   }).join('');
 }
@@ -91,7 +92,7 @@ function mountShell() {
   <div class="app" id="app" hidden>
     <aside>
       <div class="brand">
-        <img class="logo" src="./assets/acadtrack-logo.png" alt="AcadTrack logo">
+        <img class="logo" src="../assets/acadtrack-logo.png" alt="AcadTrack logo">
         <div><b>AcadTrack</b><small id="roleLabel"></small></div>
       </div>
       <nav id="nav"></nav>
@@ -113,15 +114,17 @@ function mountShell() {
       <div class="content" id="content"></div>
     </main>
   </div>`;
-  $('#signout').addEventListener('click', async () => { await sb.auth.signOut(); location.reload(); });
+  $('#signout').addEventListener('click', async () => { await sb.auth.signOut(); location.replace('index.html?r=out'); });
   $('#globalSearch').addEventListener('keydown', (e) => {
     if (e.key === 'Enter' && e.target.value.trim()) location.href = 'learner-search.html?q=' + encodeURIComponent(e.target.value.trim());
   });
   document.addEventListener('click', (e) => { if (!e.target.closest('.user')) $('.user')?.removeAttribute('open'); });
 }
 
-function showLogin(msg = '') {
-  document.body.innerHTML = `<p style="padding:40px;font:16px 'Open Sans',sans-serif;color:#9B1C1C">${esc(msg)}</p>`;
+// Sends the user back to the sign-in page. `r` is a reason code shown there (see js/login.js).
+async function toLogin(r = '') {
+  await sb.auth.signOut();
+  location.replace('index.html' + (r ? '?r=' + r : ''));
 }
 
 // PEAC access grant (Academic Staff and Cashier see "PEAC (If Granted)" in the sidebar)
@@ -136,26 +139,23 @@ async function loadCtx(me) {
   return ctx;
 }
 
-// ===== boot: sign in (dev auto sign-in), check profile and roles, then call render(me, ctx) =====
+// ===== boot: require a session (else go to index.html), check profile and roles, then call render(me, ctx) =====
 let timer;
-export async function boot(render, { refresh = 0 } = {}) {
+export async function boot(render, { refresh = 0, search = true } = {}) {
   mountShell();
-  let { data: { session } } = await sb.auth.getSession();
-  if (!session) {
-    const r = await sb.auth.signInWithPassword({ email: DEV_EMAIL, password: DEV_PASSWORD });
-    if (r.error) return showLogin('Auto sign-in failed: ' + r.error.message);
-    session = r.data.session;
-  }
+  if (!search) $('#globalSearch').closest('.search').remove();   // learner pages have their own search
+  const { data: { session } } = await sb.auth.getSession();
+  if (!session) return location.replace('index.html');
   const uid = session.user.id;
 
   const { data: prof } = await sb.from('profiles').select('user_id,full_name,is_active').eq('user_id', uid).maybeSingle();
-  if (!prof) return showLogin('This account has no profile row yet. Add one in the profiles table.');
-  if (prof.is_active === false) return showLogin('This account is deactivated.');
+  if (!prof) return toLogin('nopr');
+  if (prof.is_active === false) return toLogin('off');
 
   const { data: ur } = await sb.from('user_roles').select('role_id').eq('user_id', uid);
   const { data: rl } = ur?.length ? await sb.from('roles').select('assigned_role').in('role_id', ur.map((r) => r.role_id)) : { data: [] };
   const myRoles = PRIORITY.filter((k) => (rl ?? []).some((r) => ROLE_KEY[r.assigned_role] === k));
-  if (!myRoles.length) return showLogin('This account has no role assigned. Add a row in user_roles.');
+  if (!myRoles.length) return toLogin('norole');
 
   const sy = await sb.from('school_years').select('sy_id,yr_label,start_date').eq('is_current', true).maybeSingle();
   Object.assign(SY, { id: sy.data?.sy_id ?? -1, label: sy.data?.yr_label ?? '', start: sy.data?.start_date ?? null });
@@ -166,12 +166,13 @@ export async function boot(render, { refresh = 0 } = {}) {
   const sw = $('#roleSwitch');
   const show = async (role) => {
     const me = { id: uid, full_name: prof.full_name, role };
-    $('#roleLabel').textContent = ROLE_NAME[role]; $('#who').textContent = ROLE_NAME[role];
+    $('#roleLabel').textContent = ROLE_NAME[role]; $('#who').textContent = prof.full_name;
     clearInterval(timer);
     const ctx = await loadCtx(me);
     renderNav(role, ctx);
-    await render(me, ctx);
-    if (refresh) timer = setInterval(() => render(me, ctx), refresh);
+    const safe = async () => { try { await render(me, ctx); } catch (e) { console.error(e); $('#content').innerHTML = `<section class="card"><p class="err">Could not load this page: ${esc(e?.message || e)}</p></section>`; } };
+    await safe();
+    if (refresh) timer = setInterval(safe, refresh);
   };
   if (sw && myRoles.length > 1) {
     sw.hidden = false;
