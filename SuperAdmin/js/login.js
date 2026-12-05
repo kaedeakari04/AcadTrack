@@ -1,5 +1,5 @@
 // login.js: sign-in page. On success, goes to dashboard.html (common.js boot() takes over from there).
-import { sb, $, ROLE_KEY } from './common.js';
+import { sb, $, ROLE_KEY, logAuth } from './common.js';
 
 const form = $('#form'), msg = $('#msg'), btn = $('#submit');
 const email = $('#email'), password = $('#password'), toggle = $('#toggle');
@@ -63,10 +63,12 @@ form.addEventListener('submit', async (e) => {
     }
     const bad = await check(data.user.id);
     if (bad) {
+      await logAuth('LOGIN_BLOCKED', data.user.id, { reason: bad });
       await sb.auth.signOut();
       show(REASONS[bad]);
       return;
     }
+    await logAuth('LOGIN', data.user.id);
     location.replace('dashboard.html');
   } catch (err) {
     show('Could not reach the server. Check your connection and try again.');
