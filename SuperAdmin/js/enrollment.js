@@ -1,0 +1,123 @@
+// enrollment.js: Enrollment Records, School Year & Section, Enrollment History.
+// Super Admin / Admin: read only. Registrar: read + New Enrollment. Cashier: Enrollment History only (read only).
+import { boot, $, esc, SY, sb } from './common.js';
+import { STATUS, PAGE, chip, fullName, fmtDate, kpis, pills, card, table, pager, wire, loadYears, yearSelect, searchBox, searchOr, fetchAll, audit, deny, fail, nat } from './schoolui.js';
+
+const ENR_TYPES = ['New', 'Continuing', 'Transferee', 'Returning'];   // enrollments.enrollment_type: confirm your values
+const ENR = 'enrollment_id,enrollment_status,enrollment_type,enrolled_at,sy_id,grade_id,section_id,learners!inner(learner_id,lrn,fname,mname,lname,suffix)';   // grade, section and year names are looked up below (no joins needed)
+const S = { tab: 'records', sy: null, q: '', page: 0 };
+let me, years = [];
+
+const count = async (status) => (await sb.from('enrollments').select('enrollment_id', { count: 'exact', head: true }).eq('sy_id', S.sy).eq('enrollment_status', status)).count ?? 0;
+const gs = (r) => esc([r.grade_levels?.grade_lvl_name, r.sections?.section_name].filter(Boolean).join(' - ') || '-');
+const note = () => `<p class="muted">Read only. The Registrar creates and maintains enrollments.</p>`;
+
+async function enrollmentRows(filter) {
+  let q = sb.from('enrollments').select(ENR, { count: 'exact' }).order('enrolled_at', { ascending: false }).range(S.page * PAGE, S.page * PAGE + PAGE - 1);
+  q = filter(q);
+  if (S.q.trim()) q = q.or(searchOr(S.q), { referencedTable: 'learners' });
+  const { data, count, error } = await q;
+  if (error) throw error;
+  const [g, sc] = await Promise.all([sb.from('grade_levels').select('grade_id,grade_lvl_name'), sb.from('sections').select('section_id,section_name')]);
+  const gm = Object.fromEntries((g.data ?? []).map((x) => [x.grade_id, x.grade_lvl_name])), sm = Object.fromEntries((sc.data ?? []).map((x) => [x.section_id, x.section_name]));
+  const ym = Object.fromEntries(years.map((y) => [y.sy_id, y.yr_label]));
+  return { count, data: (data ?? []).map((r) => ({ ...r, grade_levels: { grade_lvl_name: gm[r.grade_id] }, sections: { section_name: sm[r.section_id] }, school_years: { yr_label: ym[r.sy_id] } })) };
+}
+
+const panels = {
+  async records() {
+    const { data, count } = await enrollmentRows((q) => q.eq('sy_id', S.sy));
+    const add = me.role === 'registrar' ? '<button class="btn solid sm" type="button" data-act="new">+ New Enrollment</button>' : '';
+    return card('Enrollment Records', 'Current enrollment status for each learner', searchBox(S.q) + yearSelect(years, S.sy) + add,
+      table([['Learner', (r) => `<b>${esc(fullName(r.learners))}</b>`], ['LRN', (r) => esc(r.learners.lrn)], ['Grade and section', gs],
+        ['School year', (r) => esc(r.school_years?.yr_label)], ['Status', (r) => chip(r.enrollment_status)],
+        ['Action', (r) => `<a href="profile.html?id=${r.learners.learner_id}">View</a>`]], data, 'No enrollments found for this school year.') +
+      pager(S.page, count) + (me.role === 'registrar' ? '' : note()));
+  },
+  async sections() {
+    const [sec, gl, enr] = await Promise.all([
+      sb.from('sections').select('section_id,grade_id,section_name,adviser').eq('sy_id', S.sy),
+      sb.from('grade_levels').select('grade_id,grade_lvl_name,sort_order'),
+      fetchAll(() => sb.from('enrollments').select('enrollment_id,section_id').eq('sy_id', S.sy).not('section_id', 'is', null).order('enrollment_id')),
+    ]);
+    if (sec.error) throw sec.error;
+    const tally = {}; enr.forEach((e) => { tally[e.section_id] = (tally[e.section_id] || 0) + 1; });
+    const gmap = Object.fromEntries((gl.data ?? []).map((x) => [x.grade_id, x]));
+    const rows = (sec.data ?? []).map((s) => ({ ...s, grade_levels: gmap[s.grade_id], n: tally[s.section_id] || 0 }))
+      .sort((a, b) => (a.grade_levels?.sort_order ?? 0) - (b.grade_levels?.sort_order ?? 0) || nat(a.section_name, b.section_name));
+    return card('School Year & Section', 'Sections for the selected school year and how many learners are in each', yearSelect(years, S.sy),
+      table([['Grade level', (r) => esc(r.grade_levels?.grade_lvl_name)], ['Section', (r) => esc(r.section_name)], ['Adviser', (r) => esc(r.adviser)], ['Enrolled', (r) => r.n]],
+        rows, 'No sections have been set up for this school year.') + note());
+  },
+  async history() {
+    const { data, count } = await enrollmentRows((q) => q.neq('sy_id', SY.id));
+    return card('Enrollment History', 'Earlier school years for each learner', searchBox(S.q),
+      table([['Learner', (r) => `<b>${esc(fullName(r.learners))}</b>`], ['LRN', (r) => esc(r.learners.lrn)], ['School year', (r) => esc(r.school_years?.yr_label)],
+        ['Grade and section', gs], ['Outcome', (r) => chip(r.enrollment_status)], ['Recorded', (r) => fmtDate(r.enrolled_at)]],
+        data, 'No earlier enrollments found.') + pager(S.page, count) + note());
+  },
+};
+
+async function draw() {
+  const cash = me.role === 'cashier';
+  const tabs = cash ? [['history', 'Enrollment History']] : [['records', 'Enrollment Records'], ['sections', 'School Year & Section'], ['history', 'Enrollment History']];
+  if (cash) S.tab = 'history';
+  try {
+    let head = '';
+    if (!cash) {
+      const [a, b, c] = await Promise.all([count(STATUS.enrolled), count(STATUS.pending), count(STATUS.transferred)]);
+      head = kpis([{ l: 'Enrolled', v: a.toLocaleString(), s: `School Year ${years.find((y) => y.sy_id === S.sy)?.yr_label ?? ''}` },
+        { l: 'Pending Enrollment', v: b.toLocaleString(), s: 'Waiting for documents or fees' }, { l: 'Transferred out', v: c.toLocaleString(), s: 'This school year' }]);
+    }
+    $('#content').innerHTML = head + pills(tabs, S.tab) + (await panels[S.tab]());
+  } catch (e) { $('#content').innerHTML = fail(e); }
+  wire({
+    tab: (t) => { S.tab = t; S.page = 0; draw(); }, page: (p) => { S.page = p; draw(); },
+    sy: (v) => { S.sy = v; S.page = 0; draw(); }, q: (v) => { S.q = v; S.page = 0; return draw(); },
+    act: (a) => { if (a === 'new') openNew(); },
+  });
+}
+
+async function openNew() {
+  const [g, s] = await Promise.all([
+    sb.from('grade_levels').select('grade_id,grade_lvl_name').order('sort_order'),
+    sb.from('sections').select('section_id,grade_id,section_name').eq('sy_id', SY.id).order('section_name'),
+  ]);
+  const d = document.createElement('dialog');
+  d.innerHTML = `<form id="nf"><h2>New Enrollment</h2><p class="muted">School year ${esc(SY.label)}</p>
+    <label>LRN<input class="fld" name="lrn" required inputmode="numeric" autocomplete="off"></label>
+    <label>Grade level<select class="fld" name="grade" required>${(g.data ?? []).map((x) => `<option value="${x.grade_id}">${esc(x.grade_lvl_name)}</option>`).join('')}</select></label>
+    <label>Section<select class="fld" name="section"></select></label>
+    <label>Enrollment type<select class="fld" name="etype">${ENR_TYPES.map((t) => `<option>${t}</option>`).join('')}</select></label>
+    <p class="err" id="nerr" hidden></p>
+    <div class="actions"><button class="btn" type="button" id="ncancel">Cancel</button><button class="btn solid" type="submit">Enroll learner</button></div></form>`;
+  document.body.append(d); d.showModal();
+  const f = d.querySelector('form');
+  const fill = () => { f.section.innerHTML = '<option value="">No section yet</option>' +
+    (s.data ?? []).filter((x) => String(x.grade_id) === f.grade.value).map((x) => `<option value="${x.section_id}">${esc(x.section_name)}</option>`).join(''); };
+  f.grade.onchange = fill; fill();
+  const close = () => { d.close(); d.remove(); };
+  d.querySelector('#ncancel').onclick = close;
+  const err = (m) => { const p = d.querySelector('#nerr'); p.textContent = m; p.hidden = false; };
+  f.onsubmit = async (e) => {
+    e.preventDefault();
+    const { data: l } = await sb.from('learners').select('learner_id').eq('lrn', f.lrn.value.trim()).maybeSingle();
+    if (!l) return err('No learner has that LRN. Add the learner first.');
+    const dup = await sb.from('enrollments').select('enrollment_id', { count: 'exact', head: true }).eq('learner_id', l.learner_id).eq('sy_id', SY.id);
+    if (dup.count) return err('This learner is already enrolled for the current school year.');
+    const row = { learner_id: l.learner_id, sy_id: SY.id, grade_id: +f.grade.value, section_id: f.section.value ? +f.section.value : null,
+      enrollment_status: STATUS.pending, enrolled_at: new Date().toISOString(), enrollment_type: f.etype.value };
+    const ins = await sb.from('enrollments').insert(row).select('enrollment_id').single();
+    if (ins.error) return err(ins.error.message);
+    await audit(me, 'CREATE_ENROLLMENT', 'enrollments', ins.data.enrollment_id, null, row);
+    close(); S.sy = SY.id; S.tab = 'records'; draw();
+  };
+}
+
+boot(async (user) => {
+  me = user;
+  if (!['super_admin', 'admin', 'registrar', 'cashier'].includes(me.role)) return deny();
+  years = await loadYears();
+  S.sy ??= SY.id;
+  await draw();
+}, { search: false });
