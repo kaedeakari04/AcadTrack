@@ -12,6 +12,11 @@ export const ROLE_NAME = { super_admin: 'Super Admin', admin: 'Admin', registrar
 export const PRIORITY = ['super_admin', 'admin', 'registrar', 'cashier', 'academic_staff'];
 export const SY = { id: -1, label: '', start: null };   // current school year, filled in by boot()
 
+// writes a sign-in or sign-out event to audit_logs. Never blocks the page if the write fails.
+export async function logAuth(action, uid, detail = null) {
+  try { await sb.from('audit_logs').insert({ user_id: uid, action, table_affected: 'auth', record_id: String(uid), old_value: null, new_value: detail }); } catch { /* ignore */ }
+}
+
 export const SEARCH_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>';
 
 // ===== sidebar (follows the AcadTrack "Sidebar Modules by User Role" doc) =====
@@ -23,21 +28,21 @@ const NAV = {
     ['School', [['Enrollment', 'View Only', 'enrollment.html'], ['School Forms', 'View Only', 'forms.html'], ['Documents', 'View Only', 'documents.html'], ['Completeness & Alerts', 'School-wide', 'school.html'], ['Reports', 'All Reports', 'reports.html']]],
     ['PEAC', [['PEAC Records', '', 'peac.html'], ['PEAC Access', '', 'peac-access.html']]],
     ['Finance', [['Transactions', '', 'finance.html'], ['Fee Plans', '', 'fee-plans.html'], ['Financial Holds', '', 'financial-holds.html']]],
-    ['Administration', [['Users & Roles', '', 'security.html'], ['Settings', '', 'settings.html'], ['Audit Logs', '', 'security.html']]],
+    ['Administration', [['Users & Roles', '', 'security.html'], ['Settings', '', 'settings.html'], ['Audit Logs', '', 'security.html?tab=audit']]],
   ],
   admin: [
     DASHBOARD,
     ['Learners', [['Learner Search', '', 'learner-search.html'], ['All Learners', 'View Only', 'learners.html']]],
     ['School', [['Enrollment', 'View Only', 'enrollment.html'], ['School Forms', 'View Only', 'forms.html'], ['Documents', 'Review & View', 'documents.html'], ['Completeness & Alerts', 'School-wide', 'school.html'], ['Reports', 'All Reports', 'reports.html']]],
     ['PEAC', [['PEAC Records', '', 'peac.html']]],
-    ['Finance', [['Payments', 'View Only', 'finance.html'], ['Fee Plans', 'View Only', 'finance.html']]],
+    ['Finance', [['Payments', 'View Only', 'finance.html'], ['Fee Plans', 'View Only', 'fee-plans.html']]],
   ],
   registrar: [
     DASHBOARD,
     ['Learners', [['Learner Search', '', 'learner-search.html'], ['All Learners', '', 'learners.html'], ['Add Learner', '', 'add-learner.html']]],
     ['School', [['Enrollment', '', 'enrollment.html'], ['School Forms', '', 'forms.html'], ['Documents', '', 'documents.html'], ['Completeness & Alerts', 'Per Learner & Worklist', 'school.html'], ['Reports', 'Missing Documents Only', 'reports.html']]],
     ['PEAC', [['PEAC Records', '', 'peac.html'], ['PEAC Access', 'Cashier & Academic Staff Grants', 'peac-access.html']]],
-    ['Finance', [['Payments / Transactions', 'View Only', 'finance.html'], ['Fee Plans', 'View Only', 'finance.html'], ['Financial Holds', 'View Only', 'finance.html']]],
+    ['Finance', [['Payments / Transactions', 'View Only', 'finance.html'], ['Fee Plans', 'View Only', 'fee-plans.html'], ['Financial Holds', 'View Only', 'finance.html']]],
   ],
   academic_staff: [
     DASHBOARD,
@@ -46,7 +51,7 @@ const NAV = {
   cashier: [
     DASHBOARD,
     ['Learners (Limited View)', [['Learner Search', '', 'learner-search.html'], ['Learner Profiles', 'Limited View', 'profile.html'], ['Enrollment History', 'Read Only', 'enrollment.html']]],
-    ['Finance', [['Payment Queue', '', 'finance.html'], ['Payments & Transactions', '', 'finance.html'], ['Fee Plans', 'View Only', 'finance.html'], ['Financial Holds', 'Manage', 'finance.html']]],
+    ['Finance', [['Payment Queue', '', 'finance.html'], ['Payments & Transactions', '', 'finance.html'], ['Fee Plans', 'View Only', 'fee-plans.html'], ['Financial Holds', 'Manage', 'finance.html']]],
   ],
 };
 
@@ -70,15 +75,16 @@ export function renderNav(role, ctx) {
     groups.push(['PEAC (If Granted)', [['PEAC Records', ctx.canEditPeac ? 'View & Edit' : 'View Only', 'peac.html']]]);
   }
   const page = location.pathname.split('/').pop() || 'dashboard.html';
-  const known = groups.flatMap(([, items]) => items.map((i) => i[2]));
+  const known = groups.flatMap(([, items]) => items.map((i) => i[2].split('?')[0]));
   // Dashboard is highlighted on dashboard.html, or on any page not listed in the sidebar (e.g. index.html)
-  const isOn = (h) => h === page || (h === 'dashboard.html' && !known.includes(page));
+  const here = page + location.search, auditTab = /[?&]tab=audit/.test(location.search);
+  const isOn = (h) => (h.includes('?') ? h === here : h === page && !auditTab) || (h === 'dashboard.html' && !known.includes(page));
   const link = ([l, n, h], ic = '') =>
     `<a class="nav ${isOn(h) ? 'on' : ''}" href="${h}">${ic}<span class="t">${esc(l)}</span>${n ? `<small>${esc(n)}</small>` : ''}</a>`;
 
   $('#nav').innerHTML = groups.map(([title, items]) => {
     if (!title) return items.map((i) => link(i, icon('Dashboard'))).join('');   // Dashboard: plain link
-    const active = items.some((i) => i[2] === page);
+    const active = items.some((i) => i[2].split('?')[0] === page);
     const open = active ? ' open' : '';
     return `<details class="dd"${open}><summary class="nav${active ? ' grp-on' : ''}">${icon(title)}<span class="t">${esc(title)}</span></summary>` +
       `<div class="dd-items">${items.map((i) => link(i)).join('')}</div></details>`;
@@ -114,7 +120,11 @@ function mountShell() {
       <div class="content" id="content"></div>
     </main>
   </div>`;
-  $('#signout').addEventListener('click', async () => { await sb.auth.signOut(); location.replace('index.html?r=out'); });
+  $('#signout').addEventListener('click', async () => {
+    const { data: { session } } = await sb.auth.getSession();
+    if (session) await logAuth('LOGOUT', session.user.id);
+    await sb.auth.signOut(); location.replace('index.html?r=out');
+  });
   $('#globalSearch').addEventListener('keydown', (e) => {
     if (e.key === 'Enter' && e.target.value.trim()) location.href = 'learner-search.html?q=' + encodeURIComponent(e.target.value.trim());
   });
