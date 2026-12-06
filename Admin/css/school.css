@@ -1,0 +1,36 @@
+/* school.css: extra styles for the School Records pages. Load after styles.css. */
+.pills{display:flex;flex-wrap:wrap;gap:12px}
+.pill{min-height:36px;padding:0 22px;border:1px solid #9AA6C0;border-radius:99px;background:#fff;color:#000;font:700 15px 'Open Sans',sans-serif;cursor:pointer}
+.pill:hover{background:#F3F7E8}
+.pill[aria-selected=true]{background:var(--navy);color:#fff;border-color:var(--navy)}
+.panel-h{display:flex;justify-content:space-between;align-items:flex-start;flex-wrap:wrap;gap:12px}
+.panel-h h2{font-size:21px;color:var(--navy)}
+.panel-h p{margin:2px 0 0;color:var(--muted);font-size:13px}
+.filters{display:flex;flex-wrap:wrap;gap:12px;align-items:center}
+.inl{display:inline-flex;align-items:center;gap:8px;font-weight:600;color:var(--navy)}
+.empty{padding:28px 8px;text-align:center;color:var(--muted);margin:0}
+.tbl-wrap.plain{border:0;background:none}
+.tbl.plain th{background:none;color:var(--navy);border:0;border-bottom:1px solid var(--row);font-size:12px}
+.tbl.plain td{padding:14px;color:var(--navy)}
+.tbl.plain td a{color:var(--navy)}
+.act{background:none;border:0;padding:0;color:var(--navy);text-decoration:underline;font:inherit;font-size:13px;cursor:pointer}
+.acts{display:inline-flex;gap:14px}
+.fld.sm{height:36px;font-size:13px}
+.rgrid{display:grid;gap:20px;grid-template-columns:repeat(auto-fit,minmax(280px,1fr))}
+.rgrid .card p{margin:0;font-size:14px}
+dialog{border:1px solid var(--border);border-radius:12px;padding:22px;width:min(440px,92vw);color:var(--navy);background:#FDFFF8}
+dialog::backdrop{background:rgba(7,29,101,.45)}
+dialog form{display:flex;flex-direction:column;gap:12px}
+dialog label{display:flex;flex-direction:column;gap:4px;font-weight:600;font-size:13px}
+dialog .actions{justify-content:flex-end}
+
+/* Admin: Review selected document (Documents > Pending Review) */
+.rv-grid{display:grid;gap:24px;grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
+@media(max-width:860px){.rv-grid{grid-template-columns:minmax(0,1fr)}}
+.card.review h2{font-size:21px;color:var(--navy)}
+.preview{margin-top:14px;min-height:240px;border:2px dashed #9AA6C0;border-radius:12px;background:var(--bg);display:flex;align-items:center;justify-content:center;overflow:hidden}
+.preview iframe{width:100%;height:420px;border:0;background:#fff}
+.preview img{max-width:100%;max-height:420px;display:block}
+.hint{margin:10px 0;padding:10px 14px;border:1px solid var(--border);border-radius:10px;background:var(--bg);font-size:13px;color:var(--body)}
+.review textarea.fld{margin-top:12px;min-height:130px}
+.review .actions{margin-top:0}
