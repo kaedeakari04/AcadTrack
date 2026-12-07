@@ -145,3 +145,27 @@ input.fld{padding:0 14px;border:1px solid #C5CEDD;border-radius:10px;font:14px i
 .pf dt{font-weight:800;text-transform:uppercase;font-size:14px;color:var(--navy)}
 .pf dd{margin:2px 0 10px;font-size:15px;color:#111}
 @media(max-width:760px){.pf{grid-template-columns:1fr}.card.pf-head{flex-wrap:wrap;gap:16px}.pf-name{font-size:20px}}
+
+/* ---------- dialogs (shared by modal.js) ---------- */
+dialog{border:1px solid var(--border);border-radius:12px;padding:22px;width:min(440px,92vw);color:var(--navy);background:#FDFFF8}
+dialog::backdrop{background:rgba(7,29,101,.45)}
+dialog form{display:flex;flex-direction:column;gap:12px}
+dialog label{display:flex;flex-direction:column;gap:4px;font-weight:600;font-size:13px}
+dialog .actions{justify-content:flex-end}
+dialog h2{font-size:20px;margin-bottom:2px}
+
+/* Add/Edit learner: wider, two columns (targets the dialog that has the first-name field) */
+dialog:has(input[name="fn"]){width:min(720px,94vw)}
+dialog:has(input[name="fn"]) form{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px 16px}
+dialog:has(input[name="fn"]) form > :is(h2,.actions,.err,.muted,.note){grid-column:1 / -1}
+dialog:has(input[name="fn"]) label{text-transform:uppercase;font-weight:800;font-size:12px}
+dialog:has(input[name="fn"]) .fld{text-transform:none;font-weight:400;width:100%}
+@media(max-width:560px){dialog:has(input[name="fn"]) form{grid-template-columns:1fr}}
+
+/* ---------- sidebar sign out (pinned to the bottom for every role) ---------- */
+aside{position:sticky;top:0;height:100vh;align-self:flex-start;overflow-y:auto}
+.side-out{display:flex;align-items:center;gap:12px;width:100%;min-height:44px;margin-top:auto;padding:8px 12px;border:0;border-top:1px solid rgba(255,255,255,.18);border-radius:10px;background:none;color:#DCE6F2;font:600 14px 'Open Sans',system-ui,sans-serif;text-align:left;cursor:pointer}
+.side-out .ic{flex:0 0 22px;width:22px;height:22px}
+.side-out:hover{background:rgba(255,255,255,.08)}
+.side-out:focus-visible{outline:3px solid var(--yellow);outline-offset:2px}
+@media(max-width:960px){aside{position:static;height:auto;flex:1 1 100%}.side-out{margin-top:8px}}

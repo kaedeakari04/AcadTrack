@@ -1,9 +1,13 @@
 // learners.js: Learner Search (with the learner profile) and All Learners. View only.
 import { sb, $, esc, boot, SY } from './common.js';
+import { audit } from './schoolui.js';
+import { modal, opts } from './modal.js';
 
 const PAGE = document.body.dataset.page;                // 'search' or 'all'
 const READERS = ['super_admin', 'admin', 'registrar'];   // roles allowed to read the learners table (RLS)
 const SIZE = 25;
+let me;
+const isReg = () => me?.role === 'registrar';   // the Registrar is the only role that can add and edit learners
 const CACHE = {};                                        // learner_id -> { l, en, docs }
 const OPEN_DOC = /missing|return/i;                      // document statuses that count as "missing"
 
@@ -25,8 +29,81 @@ const fmtDate = (d) => (d ? new Date(String(d).slice(0, 10) + 'T00:00:00').toLoc
 const peso = (n) => new Intl.NumberFormat('en-PH', { style: 'currency', currency: 'PHP' }).format(n || 0);
 const debounce = (fn, ms = 250) => { let t; return (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); }; };
 const msg = (t) => `<span class="muted">${t}</span>`;
-const note = (t) => `<div class="note">${esc(t)}</div>`;
+const note = (t) => (isReg() ? '' : `<div class="note">${esc(t)}</div>`);
 const NOTE_FULL = 'Read-only access to full learner records. Creating and editing is handled by the Registrar.';
+
+// ===== Registrar: add and edit learner =====
+const SEXES = ['Female', 'Male'];
+const ADDR_TYPE = 'Permanent';                        // learner_addresses.address_type for a new address: confirm your values
+let dupOk = '';                                       // possible duplicate the Registrar has already confirmed
+const wild = (s) => s.replace(/[%_,()*\\]/g, ' ').trim();   // keeps typed text from acting as an ilike pattern
+
+function learnerDialog(ctx) {
+  const l = ctx?.l, g = ctx?.g, a = ctx?.a, v = (x) => esc(x ?? '');
+  modal(l ? 'Edit learner' : 'Add learner',
+    `<label>LRN (12 digits)<input class="fld" name="lrn" required inputmode="numeric" maxlength="12" autocomplete="off" value="${v(l?.lrn)}" ${l ? 'readonly' : ''}></label>
+     <label>First name<input class="fld" name="fn" required value="${v(l?.fname)}"></label>
+     <label>Middle name (optional)<input class="fld" name="mn" value="${v(l?.mname)}"></label>
+     <label>Last name<input class="fld" name="ln" required value="${v(l?.lname)}"></label>
+     <label>Suffix (optional)<input class="fld" name="sf" value="${v(l?.suffix)}"></label>
+     <label>Sex<select class="fld" name="sx" required>${opts(SEXES.map((s) => [s, s]), l?.sex)}</select></label>
+     <label>Date of birth<input class="fld" name="dob" type="date" required value="${v(l?.birthdate?.slice(0, 10))}"></label>
+     <label>Guardian name<input class="fld" name="gn" required value="${v(g?.full_name)}"></label>
+     <label>Relationship (optional)<input class="fld" name="gr" value="${v(g?.relationship)}"></label>
+     <label>Guardian contact number<input class="fld" name="gc" required inputmode="tel" value="${v(g?.contact_num)}"></label>
+     <label>Street (optional)<input class="fld" name="st" value="${v(a?.street)}"></label>
+     <label>Barangay (optional)<input class="fld" name="bg" value="${v(a?.barangay)}"></label>
+     <label>Municipality or city<input class="fld" name="mu" required value="${v(a?.municipality)}"></label>
+     <label>Province<input class="fld" name="pv" required value="${v(a?.province)}"></label>`,
+    async (f) => {
+      const e = f.elements, t = (k) => e[k].value.trim();
+      const row = { fname: t('fn'), mname: t('mn') || null, lname: t('ln'), suffix: t('sf') || null, sex: e.sx.value, birthdate: e.dob.value };
+      const gd = { full_name: t('gn'), relationship: t('gr') || null, contact_num: t('gc') };
+      const ad = { street: t('st') || null, barangay: t('bg') || null, municipality: t('mu'), province: t('pv') };
+      if (new Date(row.birthdate) > new Date()) throw new Error('The date of birth cannot be in the future.');
+
+      if (!l) {
+        const lrn = t('lrn');
+        if (!/^\d{12}$/.test(lrn)) throw new Error('The LRN must be exactly 12 digits.');
+        const same = await sb.from('learners').select('fname,lname').eq('lrn', lrn).maybeSingle();
+        if (same.error) throw same.error;
+        if (same.data) throw new Error(`LRN ${lrn} already belongs to ${same.data.fname} ${same.data.lname}. Search for that learner instead of adding a new one.`);
+        // possible duplicate: same name and date of birth under a different LRN
+        const like = await sb.from('learners').select('lrn,fname,lname').ilike('fname', wild(row.fname)).ilike('lname', wild(row.lname)).eq('birthdate', row.birthdate).limit(3);
+        if (like.error) throw like.error;
+        const sig = `${row.fname}|${row.lname}|${row.birthdate}`.toLowerCase();
+        if (like.data?.length && dupOk !== sig) {
+          dupOk = sig;
+          throw new Error(`Possible duplicate: ${like.data.map((x) => `${x.fname} ${x.lname} (LRN ${x.lrn})`).join(', ')} has the same name and date of birth. If this is a different learner, select Save learner again.`);
+        }
+        const ins = await sb.from('learners').insert({ lrn, ...row }).select('learner_id').single();
+        if (ins.error) throw ins.error;
+        const id = ins.data.learner_id;
+        const [gi, ai] = await Promise.all([
+          sb.from('stud_guardian').insert({ learner_id: id, ...gd, is_primary: true }),
+          sb.from('learner_addresses').insert({ learner_id: id, address_type: ADDR_TYPE, ...ad }),
+        ]);
+        await audit(me, 'CREATE_LEARNER', 'learners', id, null, { lrn, ...row });
+        if (gi.error || ai.error) throw new Error(`The learner was added, but the ${gi.error ? 'guardian' : 'address'} could not be saved (${(gi.error || ai.error).message}). Open the learner and select Edit learner to add it.`);
+        location.href = `learner-search.html?id=${id}`;
+        return;
+      }
+
+      const up = await sb.from('learners').update(row).eq('learner_id', l.learner_id);
+      if (up.error) throw up.error;
+      let gw;
+      if (g) { const q = sb.from('stud_guardian').update(gd).eq('learner_id', l.learner_id); gw = g.is_primary ? q.eq('is_primary', true) : q.eq('full_name', g.full_name); }
+      else gw = sb.from('stud_guardian').insert({ learner_id: l.learner_id, ...gd, is_primary: true });
+      const aw = a ? sb.from('learner_addresses').update(ad).eq('learner_id', l.learner_id).eq('address_type', a.address_type)
+        : sb.from('learner_addresses').insert({ learner_id: l.learner_id, address_type: ADDR_TYPE, ...ad });
+      const [gr, ar] = await Promise.all([gw, aw]);
+      if (gr.error) throw gr.error;
+      if (ar.error) throw ar.error;
+      await audit(me, 'UPDATE_LEARNER', 'learners', l.learner_id,
+        { fname: l.fname, mname: l.mname, lname: l.lname, suffix: l.suffix, sex: l.sex, birthdate: l.birthdate, guardian: g?.full_name ?? null }, { ...row, guardian: gd.full_name });
+      await renderProfile(l.learner_id);
+    }, l ? 'Save changes' : 'Save learner');
+}
 
 async function lookup(table, col, ids) {                // rows keyed by id, no foreign-key embeds needed
   const u = [...new Set(ids.filter((x) => x != null))];
@@ -170,6 +247,7 @@ async function renderProfile(id) {
       <div class="card pf-head"><span class="ini xl">${esc(initials(l))}</span>
         <div class="pf-who"><h1 class="pf-name">${esc(shortName(l))}</h1>
           <div class="pf-meta"><span>LRN ${esc(l.lrn)} | ${esc(en ? [en.grade, en.section].filter(Boolean).join(' | ') || '—' : 'Not enrolled this year')}</span>${chip(en?.enrollment_status ?? l.learner_status)}</div></div>
+        ${isReg() ? '<button class="btn solid sm" id="edit" type="button">Edit learner</button>' : ''}
         <button class="btn sm" id="back" type="button">Back</button></div>
       <div class="tabs" role="tablist">${[['profile', 'Profile'], ['enrollment', 'Enrollment'], ['documents', 'Documents'], ['payments', 'Payments']]
         .map(([k, t]) => `<button class="tab" role="tab" type="button" data-tab="${k}">${t}</button>`).join('')}</div>
@@ -183,6 +261,7 @@ async function renderProfile(id) {
       catch (e) { box.innerHTML = `<span class="err">Could not load: ${esc(e.message)}</span>`; }
     };
     $('.tabs').addEventListener('click', (e) => { const b = e.target.closest('[data-tab]'); if (b) show(b.dataset.tab); });
+    $('#edit')?.addEventListener('click', () => learnerDialog(ctx));
     $('#back').addEventListener('click', () => (history.length > 1 ? history.back() : (location.href = 'learner-search.html')));
     show('profile');
   } catch (e) { c.innerHTML = top + `<div class="card err">Could not load the learner: ${esc(e.message)}</div>`; }
@@ -196,6 +275,7 @@ async function renderSearch() {
       <div class="filters">
         <input id="q" class="fld grow" type="search" placeholder="Search by LRN or name" value="${esc(q0)}" aria-label="Search learners">
         <select id="fGrade" class="fld" aria-label="Grade level"><option value="">All grades</option></select>
+        ${isReg() ? '<button class="btn solid sm" id="addBtn" type="button">+ Add learner</button>' : ''}
       </div>
       <div id="out">${msg('Type at least 2 characters of a name or LRN.')}</div>
     </div>`;
@@ -218,8 +298,10 @@ async function renderSearch() {
   };
   $('#q').addEventListener('input', debounce(run));
   $('#fGrade').addEventListener('change', run);
+  $('#addBtn')?.addEventListener('click', () => learnerDialog());
   $('#q').focus();
   if (q0.trim().length >= 2) run();
+  if (isReg() && new URLSearchParams(location.search).get('new')) learnerDialog();   // sidebar "Add Learner" link
 }
 
 // ===== All Learners =====
@@ -230,6 +312,7 @@ async function renderAll() {
         <input id="q" class="fld grow" type="search" placeholder="Search by LRN or name" aria-label="Search learners">
         <select id="fGrade" class="fld" aria-label="Grade level"><option value="">All grades</option></select>
         <select id="fStatus" class="fld" aria-label="Enrollment status"><option value="">All statuses</option></select>
+        ${isReg() ? '<button class="btn solid sm" id="addBtn" type="button">+ Add learner</button>' : ''}
       </div>
       <div class="tbl-wrap"><table class="tbl">
         <thead><tr><th>Learner</th><th>LRN</th><th>Grade/Section</th><th>Status</th><th>Documents</th><th></th></tr></thead>
@@ -267,13 +350,15 @@ async function renderAll() {
   };
   const reset = () => { page = 0; load(); };
   $('#q').addEventListener('input', debounce(reset));
+  $('#addBtn')?.addEventListener('click', () => learnerDialog());
   ['#fGrade', '#fStatus'].forEach((s) => $(s).addEventListener('change', reset));
   $('#prev').addEventListener('click', () => { page--; load(); });
   $('#next').addEventListener('click', () => { page++; load(); });
   load();
 }
 
-boot((me) => {
+boot((user) => {
+  me = user;
   const id = new URLSearchParams(location.search).get('id');
   document.title = PAGE === 'all' ? 'AcadTrack · All Learners' : 'AcadTrack · Learner Search';
   if (!READERS.includes(me.role)) {

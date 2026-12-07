@@ -1,5 +1,5 @@
 // finance.js: Finance pages (Transactions, Fee Plans, Financial Holds). READ ONLY.
-// Super Admin, Registrar and Cashier see all three pages. Admin sees Transactions and Fee Plans only (no holds). All views are read only.
+// Super Admin, Admin, Registrar and Cashier can open all three pages. All views are read only.
 // One script drives all three pages;
 // each HTML file sets <body data-page="transactions | fee-plans | holds">.
 import { boot, $, esc, sb } from './common.js';
@@ -16,7 +16,8 @@ const PAGE_ID = document.body.dataset.page;                   // 'transactions' 
 const S = { q: '', page: 0 };
 let me;
 const SUPER = () => me.role === 'super_admin';
-const HOLDS = () => ['super_admin', 'registrar', 'cashier'].includes(me.role);   // roles that may see Financial Holds
+const ALLOWED = () => ['super_admin', 'admin', 'registrar', 'cashier'].includes(me.role);   // all four may open all three finance pages (read only)
+const HOLDS = ALLOWED;
 const WHO = () => ({ super_admin: 'Super Admin', admin: 'Admin', registrar: 'Registrar', cashier: 'Cashier' }[me.role]);
 const NOTE = () => `Financial records are read only for ${WHO()}.`;
 const FOOT = () => '<p class="muted">Read only. Recording payments and managing holds are not available on this page yet.</p>';
@@ -171,8 +172,6 @@ async function draw() {
 
 boot(async (user) => {
   me = user;
-  // Super Admin, Registrar, Cashier: all three pages. Admin: Transactions and Fee Plans only.
-  const ok = HOLDS() || (me.role === 'admin' && PAGE_ID !== 'holds');
-  if (!ok || !PAGES[PAGE_ID]) return deny();
+  if (!ALLOWED() || !PAGES[PAGE_ID]) return deny();
   await draw();
 });
