@@ -5,6 +5,7 @@ import { boot, $, esc, SY, sb } from './common.js';
 import { STATUS, PAGE, chip, fullName, fmtDate, kpis, pills, card, table, pager, wire, loadYears, yearSelect, searchBox, searchOr, fetchAll, audit, deny, fail, nat } from './schoolui.js';
 
 const DEFAULT_CAPACITY = 40;   // sections.capacity is used when that column exists; otherwise every section counts as 40 seats. Confirm with the school.
+const FEE_COL = 'fee_plan_id';                          // enrollments.fee_plan_id (the Cashier's payment queue reads this)
 const ENR_TYPES = ['New', 'Continuing', 'Transferee', 'Returning'];   // enrollments.enrollment_type: confirm your values
 const ENR = 'enrollment_id,enrollment_status,enrollment_type,enrolled_at,sy_id,grade_id,section_id,learners!inner(learner_id,lrn,fname,mname,lname,suffix)';
 const S = { tab: 'records', sy: null, q: '', page: 0, section: null };
@@ -109,15 +110,18 @@ async function draw() {
 
 // Registrar only
 async function openNew() {
-  const [g, s] = await Promise.all([
+  const [g, s, fp] = await Promise.all([
     sb.from('grade_levels').select('grade_id,grade_lvl_name').order('sort_order'),
     sb.from('sections').select('section_id,grade_id,section_name').eq('sy_id', SY.id).order('section_name'),
+    sb.from('fee_plans').select('*'),
   ]);
+  const plans = (fp.data ?? []).filter((p) => (typeof p.is_active === 'boolean' ? p.is_active : /^active$/i.test(String(p.is_active))));
   const d = document.createElement('dialog');
   d.innerHTML = `<form id="nf"><h2>New Enrollment</h2><p class="muted">School year ${esc(SY.label)}</p>
     <label>LRN<input class="fld" name="lrn" required inputmode="numeric" autocomplete="off"></label>
     <label>Grade level<select class="fld" name="grade" required>${(g.data ?? []).map((x) => `<option value="${x.grade_id}">${esc(x.grade_lvl_name)}</option>`).join('')}</select></label>
     <label>Section<select class="fld" name="section"></select></label>
+    <label>Fee plan<select class="fld" name="plan"></select></label>
     <label>Enrollment type<select class="fld" name="etype">${ENR_TYPES.map((t) => `<option>${t}</option>`).join('')}</select></label>
     <p class="err" id="nerr" hidden></p>
     <div class="actions"><button class="btn" type="button" id="ncancel">Cancel</button><button class="btn solid" type="submit">Enroll learner</button></div></form>`;
@@ -125,7 +129,9 @@ async function openNew() {
   const f = d.querySelector('form');
   const fill = () => { f.section.innerHTML = '<option value="">No section yet</option>' +
     (s.data ?? []).filter((x) => String(x.grade_id) === f.grade.value).map((x) => `<option value="${x.section_id}">${esc(x.section_name)}</option>`).join(''); };
-  f.grade.onchange = fill; fill();
+  const fillPlans = () => { f.plan.innerHTML = '<option value="">Assign later</option>' +
+    plans.filter((p) => p.applies_to == null || String(p.applies_to) === f.grade.value).map((p) => `<option value="${p.fee_plan_id}">${esc(p.plan_name ?? p.plan_code ?? 'Fee plan ' + p.fee_plan_id)}</option>`).join(''); };
+  f.grade.onchange = () => { fill(); fillPlans(); }; fill(); fillPlans();
   const close = () => { d.close(); d.remove(); };
   d.querySelector('#ncancel').onclick = close;
   const err = (m) => { const p = d.querySelector('#nerr'); p.textContent = m; p.hidden = false; };
@@ -136,7 +142,7 @@ async function openNew() {
     const dup = await sb.from('enrollments').select('enrollment_id', { count: 'exact', head: true }).eq('learner_id', l.learner_id).eq('sy_id', SY.id);
     if (dup.count) return err('This learner is already enrolled for the current school year.');
     const row = { learner_id: l.learner_id, sy_id: SY.id, grade_id: +f.grade.value, section_id: f.section.value ? +f.section.value : null,
-      enrollment_status: STATUS.pending, enrolled_at: new Date().toISOString(), enrollment_type: f.etype.value };
+      enrollment_status: STATUS.pending, enrolled_at: new Date().toISOString(), enrollment_type: f.etype.value, ...(f.plan.value ? { [FEE_COL]: +f.plan.value } : {}) };
     const ins = await sb.from('enrollments').insert(row).select('enrollment_id').single();
     if (ins.error) return err(ins.error.message);
     await audit(me, 'CREATE_ENROLLMENT', 'enrollments', ins.data.enrollment_id, null, row);
