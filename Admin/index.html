@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AcadTrack · Sign in</title>
+<link rel="icon" href="../assets/acadtrack-logo.png">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Open+Sans:wght@400;500;600;700&family=Archivo:wght@700;800&family=Archivo+Black">
+<link rel="stylesheet" href="./css/login.css">
+</head>
+<body>
+<div class="login">
+  <section class="panel" aria-hidden="true">
+    <div class="panel-in">
+      <img class="logo" src="../assets/acadtrack-logo.png" alt="">
+      <h1>AcadTrack</h1>
+      <p class="tag">Student records and PEAC file tracking, in one secure place.</p>
+      <ul>
+        <li>Find any learner record in seconds</li>
+        <li>Missing documents flagged automatically</li>
+        <li>Role-based access with activity logs</li>
+      </ul>
+    </div>
+    <small>Polytechnic University of the Philippines · Biñan Campus</small>
+  </section>
+
+  <main class="form-side">
+    <form id="form" class="card" novalidate>
+      <div class="mobile-brand">
+        <img class="logo" src="../assets/acadtrack-logo.png" alt="">
+        <b>AcadTrack</b>
+      </div>
+      <h2>Sign in</h2>
+      <p class="sub">Use the account issued by your school administrator.</p>
+
+      <div id="msg" class="msg" role="alert" hidden></div>
+
+      <label for="email">Email</label>
+      <input id="email" name="email" type="email" autocomplete="username" placeholder="name@school.edu.ph" required autofocus>
+
+      <label for="password">Password</label>
+      <div class="pw">
+        <input id="password" name="password" type="password" autocomplete="current-password" placeholder="Enter your password" required>
+        <button id="toggle" class="eye" type="button" aria-label="Show password" aria-pressed="false">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>
+        </button>
+      </div>
+
+      <button id="submit" class="go" type="submit">Sign in</button>
+      <p class="help">Forgot your password or need access? Contact your Super Admin.</p>
+    </form>
+  </main>
+</div>
+<script type="module" src="./js/login.js"></script>
+</body>
+</html>
