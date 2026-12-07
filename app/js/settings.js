@@ -103,7 +103,7 @@ async function toggleType(id) {
 
 boot(async (user) => {
   me = user;
-  if (!['super_admin', 'admin', 'registrar'].includes(me.role)) return deny();
+  if (!['super_admin', 'admin', 'registrar'].includes(me.role)) return deny();   // Admin and Registrar: view only
   edit = me.role === 'super_admin';
   await draw();
 }, { search: false });

@@ -1,4 +1,4 @@
-// common.js: shared by every AcadTrack page (sign-in, sidebar, top bar, current school year).
+/// common.js: shared by every AcadTrack page (sign-in, sidebar, top bar, current school year).
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.45.4';
 import { SUPABASE_URL, SUPABASE_ANON_KEY } from './config.js';
 
@@ -10,9 +10,9 @@ export const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&a
 export const ROLE_KEY = { 'Super Admin': 'super_admin', Admin: 'admin', Registrar: 'registrar', Cashier: 'cashier', Faculty: 'academic_staff', 'Academic Staff': 'academic_staff' };
 export const ROLE_NAME = { super_admin: 'Super Admin', admin: 'Admin', registrar: 'Registrar', cashier: 'Cashier', academic_staff: 'Faculty' };
 export const PRIORITY = ['super_admin', 'admin', 'registrar', 'cashier', 'academic_staff'];
-// One role per account.
+// One role per account. Faculty lands on faculty.html; other roles land on dashboard.html.
 export const landing = (role) => (role === 'academic_staff' ? 'faculty.html' : 'dashboard.html');
-export const SY = { id: -1, label: '', start: null };
+export const SY = { id: -1, label: '', start: null };   // current school year, filled in by boot()
 
 export async function logAuth(action, uid, detail = null) {
   try { await sb.from('audit_logs').insert({ user_id: uid, action, table_affected: 'auth', record_id: String(uid), old_value: null, new_value: detail }); } catch { /* ignore */ }
@@ -188,5 +188,5 @@ export async function boot(render, { refresh = 0, search = true } = {}) {
     await safe();
     if (refresh) timer = setInterval(safe, refresh);
   };
-  await show(myRoles[0]);
+  await show(myRoles[0]);   // one role per account (if old data has several, the highest-ranked one is used)
 }

@@ -1,5 +1,5 @@
-// login.js: sign-in page. On success, goes to dashboard.html (common.js boot() takes over from there).
-import { sb, $, ROLE_KEY, logAuth } from './common.js';
+// login.js: sign-in page. On success, goes to the role's landing page: dashboard.html, or learner-search.html for Academic Staff.
+import { sb, $, ROLE_KEY, PRIORITY, landing, logAuth } from './common.js';
 
 const form = $('#form'), msg = $('#msg'), btn = $('#submit');
 const email = $('#email'), password = $('#password'), toggle = $('#toggle');
@@ -18,14 +18,16 @@ function show(text, info = false) {
 }
 
 // Verifies the signed-in user has an active profile and at least one known role.
-// Returns a reason code, or '' when everything is fine.
+// Returns { bad, role }: bad is a reason code ('' when fine), role is the account's single role key.
 async function check(uid) {
   const { data: prof } = await sb.from('profiles').select('is_active').eq('user_id', uid).maybeSingle();
-  if (!prof) return 'nopr';
-  if (prof.is_active === false) return 'off';
+  if (!prof) return { bad: 'nopr' };
+  if (prof.is_active === false) return { bad: 'off' };
   const { data: ur } = await sb.from('user_roles').select('role_id').eq('user_id', uid);
   const { data: rl } = ur?.length ? await sb.from('roles').select('assigned_role').in('role_id', ur.map((r) => r.role_id)) : { data: [] };
-  return (rl ?? []).some((r) => ROLE_KEY[r.assigned_role]) ? '' : 'norole';
+  const keys = (rl ?? []).map((r) => ROLE_KEY[r.assigned_role]);
+  const role = PRIORITY.find((k) => keys.includes(k));
+  return role ? { bad: '', role } : { bad: 'norole' };
 }
 
 async function init() {
@@ -35,8 +37,8 @@ async function init() {
   // already signed in with a valid account: skip the form
   const { data: { session } } = await sb.auth.getSession();
   if (session) {
-    const bad = await check(session.user.id);
-    if (!bad) return location.replace('dashboard.html');
+    const { bad, role } = await check(session.user.id);
+    if (!bad) return location.replace(landing(role));
     await sb.auth.signOut();
     show(REASONS[bad]);
   }
@@ -61,7 +63,7 @@ form.addEventListener('submit', async (e) => {
       show(/invalid login/i.test(error.message) ? 'Incorrect email or password.' : error.message);
       return;
     }
-    const bad = await check(data.user.id);
+    const { bad, role } = await check(data.user.id);
     if (bad) {
       await logAuth('LOGIN_BLOCKED', data.user.id, { reason: bad });
       await sb.auth.signOut();
@@ -69,7 +71,7 @@ form.addEventListener('submit', async (e) => {
       return;
     }
     await logAuth('LOGIN', data.user.id);
-    location.replace('dashboard.html');
+    location.replace(landing(role));
   } catch (err) {
     show('Could not reach the server. Check your connection and try again.');
   } finally {

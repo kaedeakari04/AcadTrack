@@ -3,7 +3,7 @@ import { boot, $, esc, SY, sb } from './common.js';
 import { STATUS, card, table, wire, fullName, downloadCsv, deny, fail } from './schoolui.js';
 import { loadCompleteness } from './completeness.js';
 
-let me, open = '';
+let me, open = '', shown = null;   // shown = the report currently on screen (used by Export CSV)
 const ALL = [
   { id: 'overview', t: 'Reports Overview', d: 'A summary of enrollment, completeness, and document activity for the school.', who: ['super_admin', 'admin'] },
   { id: 'missing', t: 'Missing Documents', d: 'Learners who still have required documents that were never submitted.', who: ['super_admin', 'admin', 'registrar'] },
@@ -34,7 +34,7 @@ async function draw() {
   const intro = me.role === 'registrar' ? 'The Registrar can open the Missing Documents report.' : `${me.role === 'admin' ? 'Admin' : 'Super Admin'} can open every report category.`;
   let result = '';
   if (open) {
-    try { const r = await build(open); window.__rep = r; result = card(ALL.find((x) => x.id === open).t, `School year ${SY.label}`, '<button class="btn sm" type="button" data-act="csv">Export CSV</button>', r.html); }
+    try { const r = await build(open); shown = r; result = card(ALL.find((x) => x.id === open).t, `School year ${SY.label}`, '<button class="btn sm" type="button" data-act="csv">Export CSV</button>', r.html); }
     catch (e) { result = fail(e); }
   }
   $('#content').innerHTML = `<p class="muted">${intro}</p><div class="rgrid">${mine.map((r) => `<section class="card"><h2>${esc(r.t)}</h2><p>${esc(r.d)}</p>` +
@@ -43,7 +43,7 @@ async function draw() {
     `<button class="btn sm" type="button" data-act="export" data-id="${r.id}" ${r.off ? 'disabled' : ''}>Export</button></div></section>`).join('')}</div>${result}`;
   wire({ act: async (a, d) => {
     if (a === 'open') { open = d.id; return draw(); }
-    if (a === 'csv') { const r = window.__rep; return downloadCsv(`${r.name}.csv`, r.head, r.rows); }
+    if (a === 'csv') { const r = shown; if (!r) return; return downloadCsv(`${r.name}.csv`, r.head, r.rows); }
     if (a === 'export') { try { const r = await build(d.id); downloadCsv(`${r.name}.csv`, r.head, r.rows); } catch (e) { alert(e.message || e); } }
   } });
 }
