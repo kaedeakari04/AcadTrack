@@ -3,7 +3,7 @@ import { PAGE, kpis, card, table, pager, wire, loadYears, yearSelect, fmtDate, a
 import { modal, opts, isHttps, tag, peacNo } from './modal.js';
 
 
-const T = { rec: 'peac_records', id: 'peac_id', sy: 'sy_id', status: 'certification_status', from: 'valid_until', due: 'renewal_due', note: 'remarks',
+const T = { rec: 'peac_records', id: 'peac_id', sy: 'sy_id', status: 'certification_status', until: 'valid_until', due: 'renewal_due', note: 'remarks',
   ent: 'peac_entries', entId: 'entry_id' };   
 
 let STATUSES = ['Submitted'];
@@ -34,13 +34,13 @@ async function list() {
     (en ?? []).forEach((e) => { tally[e[T.id]] = (tally[e[T.id]] || 0) + 1; });
   }
   const sel = `<select class="fld" id="sf" aria-label="Status"><option value="">All statuses</option>${opts(STATUSES.map((s) => [s, s]), S.status)}</select>`;
-  const find = `<input class="fld" id="q" type="search" placeholder="Search by record no.." aria-label="Search by record number" value="${esc(S.q)}">`;
+  const find = `<input class="fld" id="q" type="search" placeholder="Search by record number" aria-label="Search by record number" value="${esc(S.q)}">`;
   const add = canEdit ? '<button class="btn solid sm" type="button" data-act="new">+ New record</button>' : '';
   return kpis([{ l: 'PEAC records', v: all.toLocaleString(), s: `School Year ${yl(S.sy)}` }, { l: 'Open for review', v: sub.toLocaleString(), s: 'Submitted' },
     { l: 'Renewal due in 30 days', v: due.toLocaleString(), s: 'Renew or let them lapse' }]) +
     card('PEAC Records', canEdit ? 'View and edit PEAC records' : 'View PEAC records', find + sel + yearSelect(years, S.sy) + add,
       table([['Record no.', (r) => `<b>${esc(peacNo(r[T.id]))}</b>`], ['PEAC status', (r) => st(r[T.status])], ['Files', (r) => `${tally[r[T.id]] || 0} Files`],
-        ['Valid until', (r) => fmtDate(r[T.from])], ['Renewal due', (r) => fmtDate(r[T.due])],
+        ['Valid until', (r) => fmtDate(r[T.until])], ['Renewal due', (r) => fmtDate(r[T.due])],
         ['Action', (r) => `<button class="act" type="button" data-act="open" data-id="${r[T.id]}">${canEdit ? 'Edit' : 'View'}</button>`]], rows, 'No PEAC records for this school year.') +
       pager(S.page, total ?? 0) + (canEdit ? '<p class="muted">You have read and write access to PEAC records and files.</p>' : viewNote));
 }
@@ -57,14 +57,14 @@ async function detail() {
   const dis = canEdit ? '' : 'disabled';
   const form = `<form class="peac-form" id="pf"><h2>PEAC-related information</h2>
     <label>PEAC status<select class="fld" name="st" ${dis}>${opts(statusList(rec[T.status]).map((s) => [s, s]), rec[T.status])}</select></label>
-    <label>Valid until<input class="fld" name="vu" type="date" value="${esc(rec[T.from] ?? '')}" ${dis}></label>
+    <label>Valid until<input class="fld" name="vu" type="date" value="${esc(rec[T.until] ?? '')}" ${dis}></label>
     <label>Renewal due<input class="fld" name="rd" type="date" value="${esc(rec[T.due] ?? '')}" ${dis}></label>
     <label>Remarks<input class="fld" name="rm" placeholder="Remarks" value="${esc(rec[T.note] ?? '')}" ${dis}></label>
     ${canEdit ? '<div class="actions"><button class="btn solid" type="submit">Save changes</button><button class="btn" type="button" data-act="back">Cancel</button></div>' : ''}</form>`;
   const files = rows.map((r) => `<div class="file"><div><b>${esc(r.entry_title)}</b><span>${esc(r.summary ? r.summary + ' | ' : '')}added ${esc(fmtDate(r.added_at))}</span></div>` +
     `<span class="acts">${isHttps(r.drive_url) ? `<a href="${esc(r.drive_url)}" target="_blank" rel="noopener">View</a>` : ''}` +
     `${canEdit ? `<button class="act" type="button" data-act="edit" data-id="${r[T.entId]}">Replace</button>` : ''}</span></div>`).join('') || '<p class="empty">No files yet.</p>';
-  return `<p class="muted"><button class="act" type="button" data-act="back">&larr; Back to records</button> &nbsp;|&nbsp; ${esc(peacNo(rec[T.id]))} &middot; School year ${esc(yl(rec[T.sy]))}</p>` +
+  return `<p class="muted"><button class="act" type="button" data-act="back">&larr; Back to records</button> &nbsp;|&nbsp; ${esc(peacNo(rec[T.id]))} - School year ${esc(yl(rec[T.sy]))}</p>` +
     `<div class="peac-edit"><section class="card">${form}</section>` +
     `<section class="card files"><div class="ch"><h2>PEAC Files</h2>${canEdit ? '<button class="btn sm" type="button" data-act="newentry">+ Add file</button>' : ''}</div>${files}</section></div>`;
 }
@@ -88,8 +88,8 @@ async function draw() {
 async function save(e) {
   e.preventDefault();
   const f = e.target.elements;
-  const vals = { [T.status]: f.st.value, [T.from]: f.vu.value || null, [T.due]: f.rd.value || null, [T.note]: f.rm.value.trim() || null };
-  const old = { [T.status]: current[T.status], [T.from]: current[T.from], [T.due]: current[T.due], [T.note]: current[T.note] };
+  const vals = { [T.status]: f.st.value, [T.until]: f.vu.value || null, [T.due]: f.rd.value || null, [T.note]: f.rm.value.trim() || null };
+  const old = { [T.status]: current[T.status], [T.until]: current[T.until], [T.due]: current[T.due], [T.note]: current[T.note] };
   const { error } = await sb.from(T.rec).update(vals).eq(T.id, S.open);
   if (error) return alert(error.message);
   await audit(me, 'UPDATE_PEAC_RECORD', T.rec, S.open, old, vals);
@@ -105,7 +105,7 @@ function newRecord() {
      <label>Remarks<input class="fld" name="rm"></label>`,
     async (f) => {
       const e = f.elements;
-      const row = { [T.sy]: +e.sy.value, [T.status]: e.st.value, [T.from]: e.vu.value || null, [T.due]: e.rd.value || null, [T.note]: e.rm.value.trim() || null };
+      const row = { [T.sy]: +e.sy.value, [T.status]: e.st.value, [T.until]: e.vu.value || null, [T.due]: e.rd.value || null, [T.note]: e.rm.value.trim() || null };
       const { data, error } = await sb.from(T.rec).insert(row).select(T.id).single();
       if (error) throw error;
       await audit(me, 'CREATE_PEAC_RECORD', T.rec, data[T.id], null, row);

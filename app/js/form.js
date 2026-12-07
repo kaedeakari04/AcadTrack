@@ -1,4 +1,4 @@
-// forms.js: SF1-SF10 Overview, Forms by School Year, Form Records.
+// form.js: SF1-SF10 Overview, Forms by School Year, Form Records.
 // Super Admin / Admin: read only. Registrar: can also change the status of existing form records.
 import { boot, $, esc, SY, sb } from './common.js';
 import { SF, SF_BUCKET, PAGE, chip, fullName, fmtDate, kpis, pills, card, table, pager, wire, loadYears, yearSelect, fetchAll, fileUrl, audit, deny, fail, nat } from './schoolui.js';

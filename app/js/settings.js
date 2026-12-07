@@ -103,7 +103,7 @@ async function toggleType(id) {
 
 boot(async (user) => {
   me = user;
-  if (!['super_admin', 'admin', 'registrar'].includes(me.role)) return deny();
+  if (me.role !== 'super_admin') return deny();   // Settings appears in the Super Admin sidebar only
   edit = me.role === 'super_admin';
   await draw();
 }, { search: false });

@@ -14,7 +14,7 @@ const count = async (status) => (await sb.from('enrollments').select('enrollment
 const gs = (r) => esc([r.grade_levels?.grade_lvl_name, r.sections?.section_name].filter(Boolean).join(' - ') || '-');
 const note = () => (me.role === 'registrar' ? '' : '<p class="muted">Read only. The Registrar creates and maintains enrollments. Payment status is shown where permitted.</p>');
 const tone = (text, t) => `<span class="chip ${t}">${esc(text)}</span>`;
-const profile = (r) => `<a href="${me.role === 'cashier' ? 'profile.html' : 'learner-search.html'}?id=${r.learners.learner_id}">View</a>`;
+const profile = (r) => `<a href="learner-search.html?id=${r.learners.learner_id}">View</a>`;
 
 // Paid / Partial / Pending / Not started, worked out from the learner's payment transactions.
 // If the role may not read payments, the column shows a dash.

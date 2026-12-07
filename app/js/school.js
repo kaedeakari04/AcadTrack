@@ -25,7 +25,7 @@ function worklist() {
   return card('Learner Worklist', 'Learners with outstanding requirements for follow-up', searchBox(S.q),
     table([['Learner', (l) => `<b>${esc(fullName(l.learners))}</b>`], ['LRN', (l) => esc(l.learners?.lrn)], ['Grade', (l) => esc(gname[l.grade_id] || '-')],
       ['Not submitted', (l) => esc(l.missing.join(', ') || '-')], ['Returned or in review', (l) => esc(l.outstanding.join(', ') || '-')],
-      ['Action', (l) => `<a href="profile.html?id=${l.learner_id}">Open profile</a>`]], page, 'No learners have outstanding requirements.') + pager(S.page, rows.length));
+      ['Action', (l) => `<a href="learner-search.html?id=${l.learner_id}">Open profile</a>`]], page, 'No learners have outstanding requirements.') + pager(S.page, rows.length));
 }
 
 function draw() {

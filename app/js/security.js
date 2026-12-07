@@ -56,8 +56,7 @@ function usersPanel() {
       ['Status', (u) => (u.is_active === false ? tag('Deactivated', 'gray') : tag('Active', 'green'))], ['Created', (u) => fmtDate(u.created_at)],
       ['Action', (u) => `<span class="acts"><button class="act" type="button" data-act="edit" data-id="${esc(u.user_id)}">Edit</button>` +
         (u.user_id === me.id ? '' : `<button class="act" type="button" data-act="toggle" data-id="${esc(u.user_id)}">${u.is_active === false ? 'Activate' : 'Deactivate'}</button>`) + '</span>']],
-      slice, 'No users match these filters.') + pager(S.page, rows.length) +
-    '');
+      slice, 'No users match these filters.') + pager(S.page, rows.length));
 }
 
 function roleBoxes(u) {
@@ -93,7 +92,10 @@ function userDialog(u) {
       const p = await sb.from('profiles').insert({ user_id: uid, ...prof, is_active: true });
       if (p.error) throw new Error(`The login was created but the profile was not: ${p.error.message}`);
       const r = await sb.from('user_roles').insert(list.map((x) => ({ user_id: uid, role_id: x.role_id })));
-      if (r.error) throw new Error(`The profile was created but the roles were not: ${r.error.message}`);
+      if (r.error) {
+        await sb.from('profiles').delete().eq('user_id', uid);   // undo the half-made user so it does not show up with no role
+        throw new Error(`The login was created but the roles could not be saved (${r.error.message}). Ask a developer to remove the orphan login for ${e.eml.value.trim()} in Supabase Auth before retrying.`);
+      }
       await audit(me, 'CREATE_USER', 'profiles', uid, null, { ...prof, roles: list.map((x) => ROLE_NAME[x.key]) });
     } else {
       const p = await sb.from('profiles').update(prof).eq('user_id', u.user_id);
