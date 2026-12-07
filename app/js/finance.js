@@ -1,5 +1,5 @@
 // finance.js: Finance pages (Transactions, Fee Plans, Financial Holds). READ ONLY.
-// Super Admin sees all three pages. Admin sees Transactions and Fee Plans only (no holds). The Cashier records payments and manages holds.
+// Super Admin, Registrar and Cashier see all three pages. Admin sees Transactions and Fee Plans only (no holds). All views are read only.
 // One script drives all three pages;
 // each HTML file sets <body data-page="transactions | fee-plans | holds">.
 import { boot, $, esc, sb } from './common.js';
@@ -16,8 +16,10 @@ const PAGE_ID = document.body.dataset.page;                   // 'transactions' 
 const S = { q: '', page: 0 };
 let me;
 const SUPER = () => me.role === 'super_admin';
-const NOTE = () => (SUPER() ? 'Financial records are read only for Super Admin. Payments, fee plans and holds are handled by the Cashier.' : 'Financial records are read only for Admin. Payments are handled by the Cashier.');
-const FOOT = () => (SUPER() ? '<p class="muted">Read only. Payments are recorded and holds are managed by the Cashier.</p>' : '<p class="muted">Read only. Payments are recorded by the Cashier.</p>');
+const HOLDS = () => ['super_admin', 'registrar', 'cashier'].includes(me.role);   // roles that may see Financial Holds
+const WHO = () => ({ super_admin: 'Super Admin', admin: 'Admin', registrar: 'Registrar', cashier: 'Cashier' }[me.role]);
+const NOTE = () => `Financial records are read only for ${WHO()}.`;
+const FOOT = () => '<p class="muted">Read only. Recording payments and managing holds are not available on this page yet.</p>';
 
 // ===== helpers =====
 const startOfDay = () => { const d = new Date(); d.setHours(0, 0, 0, 0); return d.toISOString(); };
@@ -73,7 +75,7 @@ async function topKpis() {
     sb.rpc('collected_since', { since: startOfMonth() }),
     safe(count('payment_transactions', (q) => q.gte('created_at', startOfDay()))),
     safe(count('payment_transactions', (q) => q.ilike('transaction_status', '%check%'))),
-    SUPER() ? safe(count('payment_holds', (q) => q.is('released_at', null))) : Promise.resolve(null),
+    HOLDS() ? safe(count('payment_holds', (q) => q.is('released_at', null))) : Promise.resolve(null),
     sb.rpc(BALANCE_RPC),
   ]);
   const b = Array.isArray(bal.data) ? bal.data[0] : bal.data;
@@ -82,7 +84,7 @@ async function topKpis() {
     { l: 'Collected this month', v: collected.error ? '-' : pesoKpi(Number(collected.data || 0)), s: 'Verified payments' },
     { l: 'Transactions today', v: num(today), s: checking == null ? '' : `${num(checking)} for checking` },
     { l: 'Outstanding balance', v: bal.error || total == null ? '-' : pesoKpi(Number(total)), s: bal.error || total == null ? 'Not available yet' : `Across ${num(b.learners)} learners` },
-    ...(SUPER() ? [{ l: 'Active holds', v: num(holds), s: 'Flags only' }] : []),
+    ...(HOLDS() ? [{ l: 'Active holds', v: num(holds), s: 'Flags only' }] : []),
   ]);
   kpiCache = { at: Date.now(), v, role: me.role };
   return v;
@@ -169,8 +171,8 @@ async function draw() {
 
 boot(async (user) => {
   me = user;
-  // Super Admin: all three pages. Admin: Transactions and Fee Plans only.
-  const ok = SUPER() || (me.role === 'admin' && PAGE_ID !== 'holds');
+  // Super Admin, Registrar, Cashier: all three pages. Admin: Transactions and Fee Plans only.
+  const ok = HOLDS() || (me.role === 'admin' && PAGE_ID !== 'holds');
   if (!ok || !PAGES[PAGE_ID]) return deny();
   await draw();
 });

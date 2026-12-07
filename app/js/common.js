@@ -7,7 +7,7 @@ export const $ = (s) => document.querySelector(s);
 export const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 // ===== roles =====
-export const ROLE_KEY = { 'Super Admin': 'super_admin', Admin: 'admin', Registrar: 'registrar', Cashier: 'cashier', Faculty: 'academic_staff' };
+export const ROLE_KEY = { 'Super Admin': 'super_admin', Admin: 'admin', Registrar: 'registrar', Cashier: 'cashier', Faculty: 'academic_staff', 'Academic Staff': 'academic_staff' };
 export const ROLE_NAME = { super_admin: 'Super Admin', admin: 'Admin', registrar: 'Registrar', cashier: 'Cashier', academic_staff: 'Academic Staff' };
 export const PRIORITY = ['super_admin', 'admin', 'registrar', 'cashier', 'academic_staff'];
 export const SY = { id: -1, label: '', start: null };   // current school year, filled in by boot()
@@ -39,10 +39,10 @@ const NAV = {
   ],
   registrar: [
     DASHBOARD,
-    ['Learners', [['Learner Search', '', 'learner-search.html'], ['All Learners', '', 'learners.html'], ['Add Learner', '', 'add-learner.html']]],
+    ['Learners', [['Learner Search', '', 'learner-search.html'], ['All Learners', '', 'learners.html']]],
     ['School', [['Enrollment', '', 'enrollment.html'], ['School Forms', '', 'forms.html'], ['Documents', '', 'documents.html'], ['Completeness & Alerts', 'Per Learner & Worklist', 'school.html'], ['Reports', 'Missing Documents Only', 'reports.html']]],
     ['PEAC', [['PEAC Records', '', 'peac.html'], ['PEAC Access', 'Cashier & Academic Staff Grants', 'peac-access.html']]],
-    ['Finance', [['Payments / Transactions', 'View Only', 'finance.html'], ['Fee Plans', 'View Only', 'fee-plans.html'], ['Financial Holds', 'View Only', 'finance.html']]],
+    ['Finance', [['Payments / Transactions', 'View Only', 'finance.html'], ['Fee Plans', 'View Only', 'fee-plans.html'], ['Financial Holds', 'View Only', 'financial-holds.html']]],
   ],
   academic_staff: [
     DASHBOARD,
@@ -50,8 +50,8 @@ const NAV = {
   ],
   cashier: [
     DASHBOARD,
-    ['Learners (Limited View)', [['Learner Search', '', 'learner-search.html'], ['Learner Profiles', 'Limited View', 'profile.html'], ['Enrollment History', 'Read Only', 'enrollment.html']]],
-    ['Finance', [['Payment Queue', '', 'finance.html'], ['Payments & Transactions', '', 'finance.html'], ['Fee Plans', 'View Only', 'fee-plans.html'], ['Financial Holds', 'Manage', 'finance.html']]],
+    ['Learners (Limited View)', [['Learner Search', 'Limited View', 'learner-search.html'], ['Enrollment History', 'Read Only', 'enrollment.html']]],
+    ['Finance', [['Payments & Transactions', 'View Only', 'finance.html'], ['Fee Plans', 'View Only', 'fee-plans.html'], ['Financial Holds', 'View Only', 'financial-holds.html']]],
   ],
 };
 
@@ -105,7 +105,7 @@ function mountShell() {
     </aside>
     <main>
       <header class="top">
-        <label class="search">${SEARCH_SVG}<input id="globalSearch" type="search" placeholder="Search learners LRN..." aria-label="Search learners"></label>
+        <label class="search">${SEARCH_SVG}<input id="globalSearch" type="search" placeholder="Search by LRN or name" aria-label="Search learners"></label>
         <div class="right">
           <select id="roleSwitch" class="btn" hidden aria-label="Switch role"></select>
           <button class="bell" type="button" aria-label="Notifications">
