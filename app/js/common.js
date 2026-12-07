@@ -7,19 +7,20 @@ export const $ = (s) => document.querySelector(s);
 export const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 // ===== roles =====
-export const ROLE_KEY = { 'Super Admin': 'super_admin', Admin: 'admin', Registrar: 'registrar', Cashier: 'cashier', Faculty: 'academic_staff' };
+export const ROLE_KEY = { 'Super Admin': 'super_admin', Admin: 'admin', Registrar: 'registrar', Cashier: 'cashier', Faculty: 'academic_staff', 'Academic Staff': 'academic_staff' };
 export const ROLE_NAME = { super_admin: 'Super Admin', admin: 'Admin', registrar: 'Registrar', cashier: 'Cashier', academic_staff: 'Faculty' };
 export const PRIORITY = ['super_admin', 'admin', 'registrar', 'cashier', 'academic_staff'];
-export const SY = { id: -1, label: '', start: null };   // current school year, filled in by boot()
+// One role per account.
+export const landing = (role) => (role === 'academic_staff' ? 'faculty.html' : 'dashboard.html');
+export const SY = { id: -1, label: '', start: null };
 
-// writes a sign-in or sign-out event to audit_logs. Never blocks the page if the write fails.
 export async function logAuth(action, uid, detail = null) {
   try { await sb.from('audit_logs').insert({ user_id: uid, action, table_affected: 'auth', record_id: String(uid), old_value: null, new_value: detail }); } catch { /* ignore */ }
 }
 
 export const SEARCH_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>';
 
-// ===== sidebar (follows the AcadTrack "Sidebar Modules by User Role" doc) =====
+// ===== sidebar =====
 const DASHBOARD = ['', [['Dashboard', '', 'dashboard.html']]];
 const NAV = {
   super_admin: [
@@ -33,16 +34,16 @@ const NAV = {
   admin: [
     DASHBOARD,
     ['Learners', [['Learner Search', '', 'learner-search.html'], ['All Learners', 'View Only', 'learners.html']]],
-    ['School', [['Enrollment', 'View Only', 'enrollment.html'], ['School Forms', 'View Only', 'forms.html'], ['Documents', 'Review & View', 'documents.html'], ['Completeness & Alerts', 'School-wide', 'school.html'], ['Reports', 'All Reports', 'reports.html']]],
+    ['School', [['Enrollment', 'View Only', 'enrollment.html'], ['School Forms', 'View Only', 'forms.html'], ['Documents', 'Review & View', 'documents.html'], ['Completeness & Alerts', 'School-wide', 'school.html'], ['Reports', 'All Reports', 'reports.html'], ['Settings', 'View Only', 'settings.html']]],
     ['PEAC', [['PEAC Records', '', 'peac.html']]],
-    ['Finance', [['Payments', 'View Only', 'finance.html'], ['Fee Plans', 'View Only', 'fee-plans.html']]],
+    ['Finance', [['Payments', 'View Only', 'finance.html'], ['Fee Plans', 'View Only', 'fee-plans.html'], ['Financial Holds', 'View Only', 'financial-holds.html']]],
   ],
   registrar: [
     DASHBOARD,
-    ['Learners', [['Learner Search', '', 'learner-search.html'], ['All Learners', '', 'learners.html'], ['Add Learner', '', 'add-learner.html']]],
-    ['School', [['Enrollment', '', 'enrollment.html'], ['School Forms', '', 'forms.html'], ['Documents', '', 'documents.html'], ['Completeness & Alerts', 'Per Learner & Worklist', 'school.html'], ['Reports', 'Missing Documents Only', 'reports.html']]],
+    ['Learners', [['Learner Search', '', 'learner-search.html'], ['All Learners', '', 'learners.html']]],
+    ['School', [['Enrollment', '', 'enrollment.html'], ['School Forms', '', 'forms.html'], ['Documents', '', 'documents.html'], ['Completeness & Alerts', 'Per Learner & Worklist', 'school.html'], ['Reports', 'Missing Documents Only', 'reports.html'], ['Settings', 'View Only', 'settings.html']]],
     ['PEAC', [['PEAC Records', '', 'peac.html'], ['PEAC Access', 'Cashier & Academic Staff Grants', 'peac-access.html']]],
-    ['Finance', [['Payments / Transactions', 'View Only', 'finance.html'], ['Fee Plans', 'View Only', 'fee-plans.html'], ['Financial Holds', 'View Only', 'finance.html']]],
+    ['Finance', [['Payments / Transactions', 'View Only', 'finance.html'], ['Fee Plans', 'View Only', 'fee-plans.html'], ['Financial Holds', 'View Only', 'financial-holds.html']]],
   ],
   academic_staff: [
     ['', [['Dashboard', '', 'faculty.html']]],
@@ -50,8 +51,8 @@ const NAV = {
   ],
   cashier: [
     DASHBOARD,
-    ['Learners (Limited View)', [['Learner Search', '', 'learner-search.html'], ['Learner Profiles', 'Limited View', 'profile.html'], ['Enrollment History', 'Read Only', 'enrollment.html']]],
-    ['Finance', [['Payment Queue', '', 'finance.html'], ['Payments & Transactions', '', 'finance.html'], ['Fee Plans', 'View Only', 'fee-plans.html'], ['Financial Holds', 'Manage', 'finance.html']]],
+    ['Learners (Limited View)', [['Learner Search', 'Limited View', 'learner-search.html'], ['Enrollment History', 'Read Only', 'enrollment.html']]],
+    ['Finance', [['Payment Queue', '', 'payment-queue.html'], ['Payments & Transactions', '', 'payments.html'], ['Transaction Checking', '', 'checking.html'], ['Fee Plans', 'View Only', 'fee-plans.html'], ['Financial Holds', '', 'holds.html'], ['Withdrawal Payments', '', 'withdrawals.html']]],
   ],
 };
 
@@ -70,20 +71,18 @@ const icon = (title) => {
 
 export function renderNav(role, ctx) {
   const groups = [...NAV[role]];
-  // PEAC (If Granted): Academic Staff and Cashier
   if ((role === 'academic_staff' || role === 'cashier') && ctx.grant) {
     groups.push(['PEAC (If Granted)', [['PEAC Records', ctx.canEditPeac ? 'View & Edit' : 'View Only', 'peac.html']]]);
   }
   const page = location.pathname.split('/').pop() || 'dashboard.html';
   const known = groups.flatMap(([, items]) => items.map((i) => i[2].split('?')[0]));
-  // Dashboard is highlighted on dashboard.html, or on any page not listed in the sidebar (e.g. index.html)
   const here = page + location.search, auditTab = /[?&]tab=audit/.test(location.search);
-  const isOn = (h) => (h.includes('?') ? h === here : h === page && !auditTab) || (h === 'dashboard.html' && !known.includes(page));
+  const isOn = (h) => (h.includes('?') ? h === here : h === page && !auditTab && !/[?&]new=1/.test(location.search)) || (h === 'dashboard.html' && !known.includes(page));
   const link = ([l, n, h], ic = '') =>
     `<a class="nav ${isOn(h) ? 'on' : ''}" href="${h}">${ic}<span class="t">${esc(l)}</span>${n ? `<small>${esc(n)}</small>` : ''}</a>`;
 
   $('#nav').innerHTML = groups.map(([title, items]) => {
-    if (!title) return items.map((i) => link(i, icon('Dashboard'))).join('');   // Dashboard: plain link
+    if (!title) return items.map((i) => link(i, icon('Dashboard'))).join('');
     const active = items.some((i) => i[2].split('?')[0] === page);
     const open = active ? ' open' : '';
     return `<details class="dd"${open}><summary class="nav${active ? ' grp-on' : ''}">${icon(title)}<span class="t">${esc(title)}</span></summary>` +
@@ -91,8 +90,7 @@ export function renderNav(role, ctx) {
   }).join('');
 }
 
-
-// ===== page shell (sidebar + top bar). Pages draw into #content. =====
+// ===== page shell =====
 function mountShell() {
   document.body.innerHTML = `
   <div class="app" id="app" hidden>
@@ -102,12 +100,15 @@ function mountShell() {
         <div><b>AcadTrack</b><small id="roleLabel"></small></div>
       </div>
       <nav id="nav"></nav>
+      <button class="side-out" id="signoutSide" type="button">
+        <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 21H5a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h4M16 17l5-5-5-5M21 12H9"/></svg>
+        <span class="t">Sign out</span>
+      </button>
     </aside>
     <main>
       <header class="top">
-        <label class="search">${SEARCH_SVG}<input id="globalSearch" type="search" placeholder="Search learners LRN..." aria-label="Search learners"></label>
+        <label class="search">${SEARCH_SVG}<input id="globalSearch" type="search" placeholder="Search by LRN or name" aria-label="Search learners"></label>
         <div class="right">
-          <select id="roleSwitch" class="btn" hidden aria-label="Switch role"></select>
           <button class="bell" type="button" aria-label="Notifications">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9a6 6 0 0 1 12 0c0 6 2.5 7.5 2.5 7.5h-17S6 15 6 9z"/><path d="M10 20a2 2 0 0 0 4 0"/></svg>
           </button>
@@ -120,24 +121,25 @@ function mountShell() {
       <div class="content" id="content"></div>
     </main>
   </div>`;
-  $('#signout').addEventListener('click', async () => {
+  const signOut = async () => {
     const { data: { session } } = await sb.auth.getSession();
     if (session) await logAuth('LOGOUT', session.user.id);
-    await sb.auth.signOut({ scope: 'local' }); location.replace('index.html?r=out');
-  });
+    await sb.auth.signOut({ scope: 'local' });
+    location.replace('index.html?r=out');
+  };
+  $('#signout').addEventListener('click', signOut);
+  $('#signoutSide').addEventListener('click', signOut);
   $('#globalSearch').addEventListener('keydown', (e) => {
     if (e.key === 'Enter' && e.target.value.trim()) location.href = 'learner-search.html?q=' + encodeURIComponent(e.target.value.trim());
   });
   document.addEventListener('click', (e) => { if (!e.target.closest('.user')) $('.user')?.removeAttribute('open'); });
 }
 
-// Sends the user back to the sign-in page. `r` is a reason code shown there (see js/login.js).
 async function toLogin(r = '') {
-  await sb.auth.signOut();
+  await sb.auth.signOut({ scope: 'local' });
   location.replace('index.html' + (r ? '?r=' + r : ''));
 }
 
-// PEAC access grant (Academic Staff and Cashier see "PEAC (If Granted)" in the sidebar)
 async function loadCtx(me) {
   const ctx = { me, grant: null, canEditPeac: false };
   if (me.role === 'academic_staff' || me.role === 'cashier') {
@@ -149,11 +151,11 @@ async function loadCtx(me) {
   return ctx;
 }
 
-// ===== boot: require a session (else go to index.html), check profile and roles, then call render(me, ctx) =====
+// ===== boot =====
 let timer;
 export async function boot(render, { refresh = 0, search = true } = {}) {
   mountShell();
-  if (!search) $('#globalSearch').closest('.search').remove();   // learner pages have their own search
+  if (!search) $('#globalSearch').closest('.search').remove();
   const { data: { session } } = await sb.auth.getSession();
   if (!session) return location.replace('index.html');
   const uid = session.user.id;
@@ -170,10 +172,12 @@ export async function boot(render, { refresh = 0, search = true } = {}) {
   const sy = await sb.from('school_years').select('sy_id,yr_label,start_date').eq('is_current', true).maybeSingle();
   Object.assign(SY, { id: sy.data?.sy_id ?? -1, label: sy.data?.yr_label ?? '', start: sy.data?.start_date ?? null });
 
+  // Route Faculty / Academic Staff from dashboard.html to their dedicated dashboard
+  if (myRoles[0] === 'academic_staff' && location.pathname.split('/').pop() === 'dashboard.html') return location.replace(landing('academic_staff'));
+
   $('#app').hidden = false;
   $('#avatar').textContent = prof.full_name.split(' ').map((w) => w[0]).join('').slice(0, 2).toUpperCase();
 
-  const sw = $('#roleSwitch');
   const show = async (role) => {
     const me = { id: uid, full_name: prof.full_name, role };
     $('#roleLabel').textContent = ROLE_NAME[role]; $('#who').textContent = prof.full_name;
@@ -184,10 +188,5 @@ export async function boot(render, { refresh = 0, search = true } = {}) {
     await safe();
     if (refresh) timer = setInterval(safe, refresh);
   };
-  if (sw && myRoles.length > 1) {
-    sw.hidden = false;
-    sw.innerHTML = myRoles.map((r) => `<option value="${r}">${ROLE_NAME[r]}</option>`).join('');
-    sw.onchange = () => show(sw.value);
-  }
   await show(myRoles[0]);
 }
