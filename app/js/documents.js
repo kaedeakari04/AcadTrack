@@ -1,8 +1,8 @@
-// documents.js (Admin): Document Records, Pending Review, Returned Documents, Document History.
-// The Admin reviews documents submitted by the Registrar: approve them, or return them with a required reason.
-// Returned documents show up in the Registrar's worklist. The Admin never uploads or edits files.
+// documents.js: Document Records, Pending Review, Returned Documents, Document History.
+// Admin: reviews pending documents (preview, approve, or return with a required reason).
+// Registrar: uploads documents and new versions after a return. Super Admin: read only.
 import { boot, $, esc, sb } from './common.js';
-import { DOC, PAGE, chip, fullName, fmtDate, kpis, pills, card, table, pager, wire, searchBox, searchOr, fileUrl, audit, deny, fail } from './schoolui.js';
+import { DOC, DOC_BUCKET, PAGE, chip, fullName, fmtDate, kpis, pills, card, table, pager, wire, searchBox, searchOr, fileUrl, audit, deny, fail } from './schoolui.js';
 
 const qs = new URLSearchParams(location.search);
 const S = { tab: ['records', 'pending', 'returned', 'history'].includes(qs.get('tab')) ? qs.get('tab') : 'records', type: '', q: '', page: 0, sel: +qs.get('id') || null };
@@ -15,10 +15,11 @@ const startOfDay = () => { const d = new Date(); d.setHours(0, 0, 0, 0); return 
 const daysAgo = (n) => new Date(Date.now() - n * 864e5).toISOString();
 const count = async (st) => (await sb.from('learner_documents').select('learner_docu_id', { count: 'exact', head: true }).eq('docu_status', st)).count ?? 0;
 const typeSel = () => `<label class="inl">Type: <select class="fld" id="tf"><option value="">All types</option>${types.map((t) => `<option value="${t.docutype_id}" ${String(t.docutype_id) === S.type ? 'selected' : ''}>${esc(t.docu_name)}</option>`).join('')}</select></label>`;
-const rowId = (r) => `data-id="${r.learner_docu_id}"`;
+const isAdmin = () => me.role === 'admin';
+const isRegistrar = () => me.role === 'registrar';
 
 // When each document was approved/returned, taken from the audit log (written by decide() below).
-// If the Admin role cannot read audit_logs, the pages fall back to the upload date.
+// If this role cannot read audit_logs, the pages fall back to the upload date.
 async function decisions(ids) {
   const by = new Map();
   if (!ids.length) return by;
@@ -33,8 +34,9 @@ async function decisions(ids) {
 
 function actions(r, tab) {
   const a = [];
-  if (tab === 'pending' && r.docu_status === DOC.pending) a.push(`<button class="act" type="button" data-act="select" data-id="${r.learner_docu_id}">Review</button>`);
+  if (isAdmin() && tab === 'pending' && r.docu_status === DOC.pending) a.push(`<button class="act" type="button" data-act="select" data-id="${r.learner_docu_id}">Review</button>`);
   a.push(`<button class="act" type="button" data-act="view" data-id="${r.learner_docu_id}">View file</button>`);
+  if (isRegistrar() && r.docu_status === DOC.returned) a.push(`<button class="act" type="button" data-act="reupload" data-id="${r.learner_docu_id}">Upload new version</button>`);
   return `<span class="acts">${a.join('')}</span>`;
 }
 
@@ -54,10 +56,15 @@ const panels = {
     if (S.tab === 'pending') cols.push(['Submitted by', () => 'Registrar'], ['Last updated', (r) => fmtDate(cur(r)?.uploaded_at)]);
     if (S.tab === 'returned') cols.push(['Reason returned', (r) => esc(r.remarks || '-')], ['Returned by', () => 'Admin'], ['Returned on', returnedOn]);
     cols.push(['Action', (r) => actions(r, S.tab)]);
-    const meta = { records: ['Document Records', 'The latest version of every learner document'], pending: ['Pending Review', 'Documents submitted by the Registrar that need your decision'],
-      returned: ['Returned Documents', 'Documents you returned and the reason given to the Registrar'] }[S.tab];
-    const html = card(meta[0], meta[1], searchBox(S.q) + typeSel(), table(cols, data, 'No documents found.') + pager(S.page, count) + (S.tab === 'pending' ? '' : NOTE));
-    return S.tab === 'pending' ? html + (await reviewPanel()) : html;
+    const meta = {
+      records: ['Document Records', 'The latest version of every learner document'],
+      pending: ['Pending Review', isAdmin() ? 'Documents submitted by the Registrar that need your decision' : 'Submitted by the Registrar and waiting for the Admin'],
+      returned: ['Returned Documents', isAdmin() ? 'Documents you returned and the reason given to the Registrar' : 'Returned by the Admin and waiting on the Registrar'],
+    }[S.tab];
+    const up = isRegistrar() ? '<button class="btn solid sm" type="button" data-act="new">+ Upload document</button>' : '';
+    const showNote = !isRegistrar() && !(isAdmin() && S.tab === 'pending');
+    const html = card(meta[0], meta[1], searchBox(S.q) + typeSel() + up, table(cols, data, 'No documents found.') + pager(S.page, count) + (showNote ? NOTE : ''));
+    return S.tab === 'pending' && isAdmin() ? html + (await reviewPanel()) : html;
   },
 
   async history() {
@@ -78,11 +85,11 @@ const panels = {
       table([['Learner', (r) => `<b>${esc(fullName(r.learner_documents.learners))}</b>`], ['Document type', (r) => esc(r.learner_documents.document_types?.docu_name)],
         ['Version', (r) => `v${r.version_no}${r.is_current ? ' (current)' : ''}`], ['Decision', (r) => chip(decision(r))], ['Decided on', decidedOn],
         ['Decided by', (r) => (/^(Approved|Returned)$/.test(decision(r)) ? 'Admin' : '-')],
-        ['Action', (r) => `<button class="act" type="button" data-act="path" data-path="${esc(r.file_path)}">View file</button>`]], data, 'No document versions yet.') + pager(S.page, count) + NOTE);
+        ['Action', (r) => `<button class="act" type="button" data-act="path" data-path="${esc(r.file_path)}">View file</button>`]], data, 'No document versions yet.') + pager(S.page, count) + (isRegistrar() ? '' : NOTE));
   },
 };
 
-// "Review selected document": preview on the left, reason + Approve / Return on the right.
+// Admin only. "Review selected document": preview on the left, reason + Approve / Return on the right.
 async function reviewPanel() {
   const empty = (msg) => `<section class="card"><h2>Review selected document</h2><p class="muted">${msg}</p></section>`;
   if (!S.sel) return empty('Choose Review on a document above to preview it and make a decision.');
@@ -114,13 +121,13 @@ async function draw() {
     const [a, b, c, resub, appr] = await Promise.all([count(DOC.pending), count(DOC.returned), count(DOC.approved),
       sb.from('docu_ver').select('version_id', { count: 'exact', head: true }).gte('uploaded_at', startOfDay()).gt('version_no', 1),
       sb.from('audit_logs').select('*', { count: 'exact', head: true }).eq('action', 'APPROVE_DOCUMENT').gte('created_at', daysAgo(7))]);
-    // "Approved this week" comes from the audit log; if Admin cannot read it, show the all-time total instead.
+    // "Approved this week" comes from the audit log; if this role cannot read it, show the all-time total instead.
     const week = appr.error ? { v: c, s: 'All time, school-wide' } : { v: appr.count ?? 0, s: 'School-wide' };
     const head = kpis([{ l: 'Pending review', v: a.toLocaleString(), s: `${(resub.count ?? 0).toLocaleString()} resubmitted today` },
       { l: 'Returned', v: b.toLocaleString(), s: 'Waiting on the Registrar' }, { l: appr.error ? 'Approved' : 'Approved this week', v: week.v.toLocaleString(), s: week.s }]);
     const tabs = [['records', 'Document Records'], ['pending', 'Pending Review'], ['returned', 'Returned Documents'], ['history', 'Document History']];
     $('#content').innerHTML = head + pills(tabs, S.tab) + (await (S.tab === 'history' ? panels.history() : panels.list()));
-    if (S.sel && S.tab === 'pending') $('#review')?.scrollIntoView({ block: 'nearest' });
+    if (S.sel && S.tab === 'pending' && isAdmin()) $('#review')?.scrollIntoView({ block: 'nearest' });
   } catch (e) { $('#content').innerHTML = fail(e); }
   wire({
     tab: (t) => { S.tab = t; S.page = 0; S.sel = null; draw(); }, page: (p) => { S.page = p; draw(); }, q: (v) => { S.q = v; S.page = 0; return draw(); },
@@ -129,13 +136,17 @@ async function draw() {
       const id = +d.id;
       if (a === 'view') { const v = cur(cache.get(id)); return v ? openFile(v.file_path) : alert('No file has been uploaded yet.'); }
       if (a === 'path') return openFile(d.path);
-      if (a === 'select') { S.sel = id; return draw(); }
-      if (a === 'approve') return decide(id, DOC.approved);
-      if (a === 'return') return decide(id, DOC.returned);
+      if (a === 'select' && isAdmin()) { S.sel = id; return draw(); }
+      if (a === 'approve' && isAdmin()) return decide(id, DOC.approved);
+      if (a === 'return' && isAdmin()) return decide(id, DOC.returned);
+      if (a === 'reupload' && isRegistrar()) { const r = cache.get(id); const f = await pick(); if (f) return run(() => addVersion(r, f)); }
+      if (a === 'new' && isRegistrar()) openNew();
     },
   });
 }
 const openFile = async (p) => { const u = await fileUrl(p); u ? window.open(u, '_blank', 'noopener') : alert('Could not open this file.'); };
+const pick = () => new Promise((res) => { const i = document.createElement('input'); i.type = 'file'; i.accept = '.pdf,image/*'; i.onchange = () => res(i.files[0] || null); i.click(); });
+const run = async (fn) => { try { await fn(); await draw(); } catch (e) { alert(e.message || e); } };
 
 async function decide(id, status) {
   const r = cache.get(id); let remarks = null;
@@ -152,9 +163,46 @@ async function decide(id, status) {
   draw();
 }
 
+// Registrar: adds a new version of a document (creates the document row on first upload) and sends it to review
+async function addVersion(ld, file) {
+  let id = ld.learner_docu_id;
+  if (!id) {
+    const ins = await sb.from('learner_documents').insert({ learner_id: ld.learner_id, docutype_id: ld.docutype_id, docu_status: DOC.pending }).select('learner_docu_id').single();
+    if (ins.error) throw ins.error; id = ins.data.learner_docu_id;
+  }
+  const { data: vs } = await sb.from('docu_ver').select('version_no').eq('learner_docu_id', id).order('version_no', { ascending: false }).limit(1);
+  const next = (vs?.[0]?.version_no ?? 0) + 1;
+  const path = `${ld.learner_id}/${ld.docutype_id}/v${next}-${file.name.replace(/[^\w.-]/g, '_')}`;
+  const up = await sb.storage.from(DOC_BUCKET).upload(path, file); if (up.error) throw up.error;
+  await sb.from('docu_ver').update({ is_current: false }).eq('learner_docu_id', id);
+  const v = await sb.from('docu_ver').insert({ learner_docu_id: id, version_no: next, file_path: path, is_current: true, uploaded_by: me.id, uploaded_at: new Date().toISOString() });
+  if (v.error) throw v.error;
+  await sb.from('learner_documents').update({ docu_status: DOC.pending, remarks: null }).eq('learner_docu_id', id);
+  await audit(me, 'UPLOAD_DOCUMENT', 'docu_ver', id, null, { version_no: next, file_path: path });
+}
+
+function openNew() {
+  const d = document.createElement('dialog');
+  d.innerHTML = `<form><h2>Upload document</h2><label>LRN<input class="fld" name="lrn" required inputmode="numeric" autocomplete="off"></label>
+    <label>Document type<select class="fld" name="dt" required>${types.map((t) => `<option value="${t.docutype_id}">${esc(t.docu_name)}</option>`).join('')}</select></label>
+    <label>File<input class="fld" name="file" type="file" accept=".pdf,image/*" required></label><p class="err" id="nerr" hidden></p>
+    <div class="actions"><button class="btn" type="button" id="c">Cancel</button><button class="btn solid" type="submit">Upload</button></div></form>`;
+  document.body.append(d); d.showModal();
+  const close = () => { d.close(); d.remove(); }; d.querySelector('#c').onclick = close;
+  const f = d.querySelector('form');
+  f.onsubmit = async (e) => {
+    e.preventDefault();
+    const err = (m) => { const p = d.querySelector('#nerr'); p.textContent = m; p.hidden = false; };
+    const { data: l } = await sb.from('learners').select('learner_id').eq('lrn', f.lrn.value.trim()).maybeSingle();
+    if (!l) return err('No learner has that LRN.');
+    const { data: ex } = await sb.from('learner_documents').select('learner_docu_id').eq('learner_id', l.learner_id).eq('docutype_id', +f.dt.value).maybeSingle();
+    try { await addVersion({ learner_docu_id: ex?.learner_docu_id, learner_id: l.learner_id, docutype_id: +f.dt.value }, f.file.files[0]); close(); draw(); } catch (x) { err(x.message || String(x)); }
+  };
+}
+
 boot(async (user) => {
   me = user;
-  if (me.role !== 'admin') return deny();
+  if (!['super_admin', 'admin', 'registrar'].includes(me.role)) return deny();
   const { data, error } = await sb.from('document_types').select('docutype_id,docu_name').eq('is_active', true).order('docu_name');
   if (error) { $('#content').innerHTML = fail(error); return; }
   types = data ?? [];

@@ -18,6 +18,7 @@ const startOfDay = () => { const d = new Date(); d.setHours(0, 0, 0, 0); return 
 const daysAgo = (n) => new Date(Date.now() - n * 864e5).toISOString();
 const daysAhead = (n) => new Date(Date.now() + n * 864e5).toISOString();
 const when = (iso) => {
+  if (!iso) return '';
   const d = new Date(iso), t = new Date(), y = new Date();
   y.setDate(t.getDate() - 1);
   if (d.toDateString() === t.toDateString()) return d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
@@ -59,10 +60,14 @@ const item = (title, sub, right) =>
   `<div class="item"><div><b>${esc(title)}</b>${sub ? `<br><span>${esc(sub)}</span>` : ''}</div><i>${right ?? ''}</i></div>`;
 const stat = (title, sub, value) =>
   `<div class="stat"><div><b>${esc(title)}</b><br><span>${esc(sub)}</span></div><strong>${value}</strong></div>`;
-const bar = (label, text, pct, warn) =>
-  `<div class="bar${String(label).length > 10 ? ' wide' : ''}"><span class="lab">${esc(label)}</span><div class="track"><div class="fill ${warn ? 'warn' : ''}" style="width:${Math.max(0, Math.min(100, pct))}%"></div></div><span class="n">${esc(text)}</span></div>`;
+const pesoK = (n) => {
+  n = Number(n || 0);
+  return n >= 1e6 ? `₱ ${(n / 1e6).toFixed(1).replace(/\.0$/, '')}M` : `₱ ${Math.round(n).toLocaleString('en-PH')}`;
+};
+const bar = (label, text, pct, warn, stack) =>
+  `<div class="bar${stack ? ' stack' : String(label).length > 10 ? ' wide' : ''}"><span class="lab">${esc(label)}</span><div class="track"><div class="fill ${warn ? 'warn' : ''}" style="width:${Math.max(0, Math.min(100, pct))}%"></div></div><span class="n">${esc(text)}</span></div>`;
 const empty = (t = 'Nothing to show yet.') => `<span class="muted">${t}</span>`;
-const docChip = (s) => ({ [S.doc.pending]: chip('Pending review', 'blue'), [S.doc.resubmitted]: chip('Resubmitted', 'amber'), [S.doc.returned]: chip('Returned', 'red') }[s] ?? chip(s));
+const docChip = (s) => ({ [S.doc.pending]: chip('Pending Review', 'blue'), [S.doc.resubmitted]: chip('Resubmitted', 'green'), [S.doc.returned]: chip('Need correction', 'amber') }[s] ?? chip(s));
 const openDocs = (q) => q.in('docu_status', [S.doc.missing, S.doc.returned]);
 
 // ===== roles =====
@@ -146,22 +151,33 @@ const DASH = {
   admin: {
     sub: () => `Administrative overview · School Year ${SY.label}`,
     kpis: async () => {
-      const [review, uploaded, comp, alerts, enrolled] = await Promise.all([
+      const [review, resub, comp, alerts, enrolled] = await Promise.all([
         count('learner_documents', (q) => q.in('docu_status', [S.doc.pending, S.doc.resubmitted])),
-        count('docu_ver', (q) => q.gte('uploaded_at', startOfDay())),
+        count('docu_ver', (q) => q.gte('uploaded_at', startOfDay()).gt('version_no', 1)),   // a new version of an existing document = resubmitted
         completeness(),
         count('learner_documents', openDocs),
         count('enrollments', (q) => q.eq('sy_id', SY.id).eq('enrollment_status', S.enroll.enrolled)),
       ]);
-      return [['Documents to review', num(review), `${num(uploaded)} files uploaded today`], ['Records complete', comp.avg + '%', 'School-wide average'],
+      return [['Documents to review', num(review), `${num(resub)} resubmitted today`], ['Records complete', comp.avg + '%', 'School-wide average'],
         ['Open alerts', num(alerts), 'Across all grade levels'], ['Enrolled learners', num(enrolled), 'View only']];
     },
     panels: () => [
-      panel('Documents awaiting review', ['documents.html', 'Documents'], async () => {
-        const d = await rows('learner_documents', 'learner_id,docutype_id,docu_status',
+      panel('Documents awaiting review', ['documents.html?tab=pending', 'Open Documents'], async () => {
+        const d = await rows('learner_documents', 'learner_docu_id,learner_id,docutype_id,docu_status',
           (q) => q.in('docu_status', [S.doc.pending, S.doc.resubmitted, S.doc.returned]).order('learner_docu_id', { ascending: false }).limit(6));
-        const [pe, ty] = await Promise.all([learnerPeople(d.map((x) => x.learner_id)), byId(d.map((x) => x.docutype_id), 'document_types', 'docutype_id')]);
-        return d.map((x) => item(name(pe[x.learner_id]), `${ty[x.docutype_id]?.docu_name ?? 'Document'} · ${klass(pe[x.learner_id])}`, docChip(x.docu_status))).join('') || empty();
+        const ids = d.map((x) => x.learner_docu_id);
+        const [pe, ty, ver] = await Promise.all([
+          learnerPeople(d.map((x) => x.learner_id)),
+          byId(d.map((x) => x.docutype_id), 'document_types', 'docutype_id'),
+          ids.length ? rows('docu_ver', 'learner_docu_id,uploaded_at', (q) => q.eq('is_current', true).in('learner_docu_id', ids)) : [],
+        ]);
+        const up = Object.fromEntries(ver.map((v) => [v.learner_docu_id, v.uploaded_at]));
+        return d.map((x) => {
+          const p = pe[x.learner_id];
+          return `<div class="item rv"><div><b>${esc(name(p))}</b><br><span>${esc(ty[x.docutype_id]?.docu_name ?? 'Document')} | ${esc(p?.grade_lvl_name ?? '')}</span></div>` +
+            `<span class="when">${esc(when(up[x.learner_docu_id]))}</span>${docChip(x.docu_status)}` +
+            `<a href="documents.html?tab=pending&id=${x.learner_docu_id}">Review</a></div>`;
+        }).join('') || empty();
       }),
       panel('Open alerts by type', ['school.html', 'Completeness & Alerts'], async () => {
         const [miss, forms, ret] = await Promise.all([
@@ -170,16 +186,17 @@ const DASH = {
           count('learner_documents', (q) => q.eq('docu_status', S.doc.returned)),
         ]);
         const max = Math.max(miss, forms, ret, 1);
-        return bar('Missing documents', num(miss), (miss / max) * 100) + bar('Incomplete school forms', num(forms), (forms / max) * 100) + bar('Returned documents', num(ret), (ret / max) * 100);
+        return bar('Missing documents', num(miss), (miss / max) * 100, false, true) + bar('Incomplete school forms', num(forms), (forms / max) * 100, false, true) +
+          bar('Documents needing correction', num(ret), (ret / max) * 100, false, true);
       }),
-      panel('Record completeness by grade level', ['school.html', 'Completeness & Alerts'], async () => (await completeness()).html),
+      panel('Record completeness by grade level', ['reports.html', 'Reports'], async () => (await completeness()).html),
       panel('Finance and PEAC', null, async () => {
-        const [total, holds, peac] = await Promise.all([
+        const [total, peac] = await Promise.all([
           sb.rpc('collected_since', { since: SY.start ?? daysAgo(365) }),
-          count('payment_holds', (q) => q.is('released_at', null)),
           count('peac_records', (q) => q.eq('certification_status', S.peac.review)),
         ]);
-        return item('Payments', 'Collected this school year', peso(total.data)) + item('Financial holds', 'Active', num(holds)) + item('PEAC records', 'Open for review', num(peac));
+        return stat('Payments', 'Collected this school year', total.error ? '—' : pesoK(total.data)) + stat('PEAC records', 'Open for review', num(peac)) +
+          '<div class="actions"><a class="btn sm" href="reports.html">Open All Reports</a></div>';
       }),
     ],
   },
@@ -294,7 +311,9 @@ const DASH = {
 // ===== render =====
 async function renderDashboard(me, ctx) {
   const def = DASH[me.role];
-  $('#content').innerHTML = '<section class="kpis" id="kpis"></section><section class="grid" id="panels"></section>';
+  const isAdmin = me.role === 'admin';
+  $('#content').innerHTML = (isAdmin ? `<p class="muted dash-sub">${esc(def.sub())}</p>` : '') +
+    `<section class="kpis" id="kpis"></section><section class="grid${isAdmin ? ' dash' : ''}" id="panels"></section>`;
 
   $('#kpis').innerHTML = '<div class="card"><span class="muted">Loading…</span></div>';
   try {
@@ -303,7 +322,7 @@ async function renderDashboard(me, ctx) {
   } catch (e) { $('#kpis').innerHTML = `<div class="card err">Could not load the summary numbers: ${esc(e.message)}</div>`; }
 
   const list = def.panels(ctx);
-  $('#panels').innerHTML = list.map((p, i) => `<div class="card"><div class="ch"><h2>${esc(p.title)}</h2>${p.link ? `<a href="${p.link[0]}">${esc(p.link[1])}</a>` : ''}</div><div id="p${i}"><span class="muted">Loading…</span></div></div>`).join('');
+  $('#panels').innerHTML = list.map((p, i) => `<div class="card"><div class="ch"><h2>${esc(p.title)}</h2>${p.link ? `<a href="${p.link[0]}">${esc(p.link[1])}</a>` : ''}${isAdmin && p.title === 'Finance and PEAC' ? '<span class="badge">View Only</span>' : ''}</div><div id="p${i}"><span class="muted">Loading…</span></div></div>`).join('');
   await Promise.allSettled(list.map(async (p, i) => {
     try { $(`#p${i}`).innerHTML = await p.render(); }
     catch (e) { $(`#p${i}`).innerHTML = `<span class="err">Could not load: ${esc(e.message)}</span>`; }
