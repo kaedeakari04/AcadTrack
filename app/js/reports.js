@@ -12,6 +12,8 @@ const ALL = [
 ];
 const count = async (st) => (await sb.from('enrollments').select('enrollment_id', { count: 'exact', head: true }).eq('sy_id', SY.id).eq('enrollment_status', st)).count ?? 0;
 
+const stamp = () => `Updated ${new Date().toLocaleString('en-PH', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}`;
+
 async function build(id) {
   const c = await loadCompleteness(SY.id, { names: id === 'missing' });
   if (id === 'missing') {
@@ -36,6 +38,7 @@ async function draw() {
     catch (e) { result = fail(e); }
   }
   $('#content').innerHTML = `<p class="muted">${intro}</p><div class="rgrid">${mine.map((r) => `<section class="card"><h2>${esc(r.t)}</h2><p>${esc(r.d)}</p>` +
+    `<p class="muted">${r.off ? 'Not available yet' : esc(stamp())}</p>` +
     `<div class="actions"><button class="btn solid sm" type="button" data-act="open" data-id="${r.id}" ${r.off ? 'disabled' : ''}>Open Report</button>` +
     `<button class="btn sm" type="button" data-act="export" data-id="${r.id}" ${r.off ? 'disabled' : ''}>Export</button></div></section>`).join('')}</div>${result}`;
   wire({ act: async (a, d) => {

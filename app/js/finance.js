@@ -1,5 +1,6 @@
-// finance.js: Super Admin Finance pages (Transactions, Fee Plans, Financial Holds). READ ONLY.
-// Payments, fee plans and holds are recorded and managed by the Cashier. One script drives all three pages;
+// finance.js: Finance pages (Transactions, Fee Plans, Financial Holds). READ ONLY.
+// Super Admin sees all three pages. Admin sees Transactions and Fee Plans only (no holds). The Cashier records payments and manages holds.
+// One script drives all three pages;
 // each HTML file sets <body data-page="transactions | fee-plans | holds">.
 import { boot, $, esc, sb } from './common.js';
 import { kpis, card, table, pager, wire, fetchAll, deny, fail, searchOr, PAGE } from './schoolui.js';
@@ -13,8 +14,10 @@ const MODE = { 'Bank transfer': 'Bank transfer' };            // optional displa
 
 const PAGE_ID = document.body.dataset.page;                   // 'transactions' | 'fee-plans' | 'holds'
 const S = { q: '', page: 0 };
-const NOTE = 'Financial records are read only for Super Admin. Payments, fee plans and holds are handled by the Cashier.';
-const FOOT = '<p class="muted">Read only. Payments are recorded and holds are managed by the Cashier.</p>';
+let me;
+const SUPER = () => me.role === 'super_admin';
+const NOTE = () => (SUPER() ? 'Financial records are read only for Super Admin. Payments, fee plans and holds are handled by the Cashier.' : 'Financial records are read only for Admin. Payments are handled by the Cashier.');
+const FOOT = () => (SUPER() ? '<p class="muted">Read only. Payments are recorded and holds are managed by the Cashier.</p>' : '<p class="muted">Read only. Payments are recorded by the Cashier.</p>');
 
 // ===== helpers =====
 const startOfDay = () => { const d = new Date(); d.setHours(0, 0, 0, 0); return d.toISOString(); };
@@ -64,13 +67,13 @@ async function enrollmentIdsFor(text) {
 // ===== KPI cards (cached for 30 s so typing in the search box does not re-query them) =====
 let kpiCache = { at: 0, v: null };
 async function topKpis() {
-  if (kpiCache.v && Date.now() - kpiCache.at < 30000) return kpiCache.v;
+  if (kpiCache.v && kpiCache.role === me.role && Date.now() - kpiCache.at < 30000) return kpiCache.v;
   const safe = (p) => p.catch(() => null);
   const [collected, today, checking, holds, bal] = await Promise.all([
     sb.rpc('collected_since', { since: startOfMonth() }),
     safe(count('payment_transactions', (q) => q.gte('created_at', startOfDay()))),
     safe(count('payment_transactions', (q) => q.ilike('transaction_status', '%check%'))),
-    safe(count('payment_holds', (q) => q.is('released_at', null))),
+    SUPER() ? safe(count('payment_holds', (q) => q.is('released_at', null))) : Promise.resolve(null),
     sb.rpc(BALANCE_RPC),
   ]);
   const b = Array.isArray(bal.data) ? bal.data[0] : bal.data;
@@ -79,9 +82,9 @@ async function topKpis() {
     { l: 'Collected this month', v: collected.error ? '-' : pesoKpi(Number(collected.data || 0)), s: 'Verified payments' },
     { l: 'Transactions today', v: num(today), s: checking == null ? '' : `${num(checking)} for checking` },
     { l: 'Outstanding balance', v: bal.error || total == null ? '-' : pesoKpi(Number(total)), s: bal.error || total == null ? 'Not available yet' : `Across ${num(b.learners)} learners` },
-    { l: 'Active holds', v: num(holds), s: 'Flags only' },
+    ...(SUPER() ? [{ l: 'Active holds', v: num(holds), s: 'Flags only' }] : []),
   ]);
-  kpiCache = { at: Date.now(), v };
+  kpiCache = { at: Date.now(), v, role: me.role };
   return v;
 }
 
@@ -106,7 +109,7 @@ const PAGES = {
         ['Mode', (r) => esc(MODE[r.payment_mode] ?? r.payment_mode ?? '-')],
         ['Status', (r) => chip(r.transaction_status)],
         ['Date', (r) => `<span title="${esc(longDate(r.created_at))}">${esc(shortDate(r.created_at))}</span>`],
-      ], rows, S.q.trim() ? 'No transactions match that search.' : 'No transactions have been recorded yet.') + pager(S.page, total ?? 0) + FOOT);
+      ], rows, S.q.trim() ? 'No transactions match that search.' : 'No transactions have been recorded yet.') + pager(S.page, total ?? 0) + FOOT());
   },
 
   async 'fee-plans'() {
@@ -128,7 +131,7 @@ const PAGES = {
         ['Total (PHP)', (r) => esc(money(r[FEE.total]))],
         ['Installments', (r) => esc(r[FEE.installments] ?? '-')],
         ['Status', (r) => chip(on(r) ? 'Active' : 'Inactive', on(r) ? 'green' : 'gray')],
-      ], rows, needle ? 'No fee plans match that search.' : 'No fee plans have been set up yet.') + FOOT);
+      ], rows, needle ? 'No fee plans match that search.' : 'No fee plans have been set up yet.') + FOOT());
   },
 
   async holds() {
@@ -154,17 +157,20 @@ const PAGES = {
         ['Reason', (r) => esc(r.reason || '-')],
         ['Since', (r) => `<span title="${esc(longDate(r.placed_at))}">${esc(shortDate(r.placed_at))}</span>`],
         ['Effect', (r) => esc(r.effect || '-')],
-      ], rows, S.q.trim() ? 'No holds match that search.' : 'There are no active financial holds.') + pager(S.page, all.length) + FOOT);
+      ], rows, S.q.trim() ? 'No holds match that search.' : 'There are no active financial holds.') + pager(S.page, all.length) + FOOT());
   },
 };
 
 async function draw() {
-  try { $('#content').innerHTML = `<div class="fnote">${esc(NOTE)}</div>` + await PAGES[PAGE_ID](); }
+  try { $('#content').innerHTML = `<div class="fnote">${esc(NOTE())}</div>` + await PAGES[PAGE_ID](); }
   catch (e) { $('#content').innerHTML = fail(e); }
   wire({ page: (p) => { S.page = p; draw(); }, q: (v) => { S.q = v; S.page = 0; return draw(); } });
 }
 
-boot(async (me) => {
-  if (me.role !== 'super_admin' || !PAGES[PAGE_ID]) return deny();
+boot(async (user) => {
+  me = user;
+  // Super Admin: all three pages. Admin: Transactions and Fee Plans only.
+  const ok = SUPER() || (me.role === 'admin' && PAGE_ID !== 'holds');
+  if (!ok || !PAGES[PAGE_ID]) return deny();
   await draw();
 });
