@@ -1,0 +1,451 @@
+/* faculty.css: dedicated styles for the Faculty Dashboard. Load after style.css. */
+
+/* ---------- welcome banner ---------- */
+.fac-hero {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 14px;
+  padding: 18px 22px;
+  background: var(--navy);
+  color: #FAFEF1;
+  border-radius: 14px;
+}
+
+.fac-hero h1 {
+  font-size: 19px;
+  font-weight: 800;
+  color: #FAFEF1;
+  letter-spacing: .01em;
+}
+
+.fac-hero p {
+  margin: 3px 0 0;
+  font-size: 12.5px;
+  color: #C5D3E8;
+}
+
+.fac-badges {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.fac-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 11px;
+  border-radius: 99px;
+  font-size: 11px;
+  font-weight: 700;
+  background: rgba(255, 255, 255, .12);
+  color: #FAFEF1;
+  border: 1px solid rgba(255, 255, 255, .2);
+}
+
+.fac-pill.accent {
+  background: var(--yellow);
+  color: var(--navy);
+  border-color: var(--yellow);
+}
+
+.fac-pill svg {
+  width: 13px;
+  height: 13px;
+  flex-shrink: 0;
+}
+
+/* ---------- KPI row (tabular numbers) ---------- */
+.fac-kpis {
+  display: grid;
+  gap: 14px;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+.fac-kpi {
+  background: #FDFFF8;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.fac-kpi-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.fac-kpi-ic {
+  width: 28px;
+  height: 28px;
+  border-radius: 7px;
+  background: #EEF2E4;
+  color: var(--navy);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.fac-kpi-ic svg {
+  width: 16px;
+  height: 16px;
+}
+
+.fac-kpi .v {
+  font: 800 24px/1.1 Archivo, Impact, sans-serif;
+  color: var(--navy);
+  font-variant-numeric: tabular-nums;
+}
+
+.fac-kpi .l {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--body);
+}
+
+.fac-kpi .s {
+  font-size: 11px;
+  color: var(--muted);
+}
+
+/* ---------- bento grid ---------- */
+.fac-bento {
+  display: grid;
+  gap: 18px;
+  grid-template-columns: minmax(0, 2.15fr) minmax(0, 1fr);
+  align-items: start;
+}
+
+.fac-col {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  min-width: 0;
+}
+
+.fac-bento .card h2 {
+  font-size: 14px;
+}
+
+/* ---------- learner directory panel ---------- */
+.fac-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.fac-search-wrap {
+  position: relative;
+  flex: 1 1 200px;
+  min-width: 0;
+}
+
+.fac-search-wrap svg {
+  position: absolute;
+  left: 11px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 16px;
+  height: 16px;
+  color: var(--muted);
+  pointer-events: none;
+}
+
+.fac-search-wrap input {
+  width: 100%;
+  height: 38px;
+  padding: 0 11px 0 34px;
+  border: 1px solid #C5CEDD;
+  border-radius: 9px;
+  background: #FDFFF8;
+  font: 12.5px inherit;
+  color: var(--navy);
+}
+
+.fac-controls select.fld {
+  height: 38px;
+  min-width: 140px;
+  font-size: 12.5px;
+}
+
+.fac-num {
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.fac-tbl-wrap {
+  overflow: hidden;
+  border: 1px solid var(--row);
+  border-radius: 10px;
+  background: #FDFFF8;
+}
+
+.fac-tbl {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+}
+
+.fac-tbl th {
+  text-align: left;
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: .03em;
+  text-transform: uppercase;
+  color: #FAFEF1;
+  background: var(--navy);
+  padding: 9px 10px;
+  white-space: nowrap;
+}
+
+.fac-tbl th.fac-num,
+.fac-tbl td.fac-num {
+  text-align: right;
+  white-space: nowrap;
+}
+
+.fac-tbl td {
+  padding: 9px 10px;
+  border-top: 1px solid var(--row);
+  vertical-align: middle;
+  white-space: normal;
+  line-height: 1.35;
+}
+
+.fac-tbl tbody tr:hover {
+  background: #F3F7E8;
+}
+
+.fac-learner {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.fac-learner .ini.sm {
+  width: 28px;
+  height: 28px;
+  flex-basis: 28px;
+  font-size: 10.5px;
+}
+
+.fac-lrn {
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+  font-size: 11.5px;
+  white-space: nowrap;
+}
+
+.fac-tbl .btn.sm {
+  min-height: 30px;
+  padding: 0 9px;
+  font-size: 11.5px;
+}
+
+.fac-empty {
+  padding: 24px 12px;
+  text-align: center;
+  color: var(--muted);
+  font-size: 12.5px;
+}
+
+/* ---------- recently viewed & PEAC rows ---------- */
+.fac-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 0;
+  border-top: 1px solid var(--row);
+}
+
+.fac-row:first-child {
+  border-top: 0;
+  padding-top: 2px;
+}
+
+.fac-row-main {
+  min-width: 0;
+}
+
+.fac-row-main b {
+  display: block;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--navy);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.fac-row-main span {
+  display: block;
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.fac-row-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.fac-time {
+  font-size: 11px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---------- PEAC status callout ---------- */
+.fac-peac-box {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: #F3F7E8;
+  border: 1px solid var(--border);
+  font-size: 12px;
+}
+
+.fac-peac-box b {
+  display: block;
+  color: var(--navy);
+}
+
+.fac-peac-box span {
+  font-size: 11px;
+  color: var(--muted);
+}
+
+/* ---------- learner profile dialog ---------- */
+dialog.fac-modal {
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 0;
+  width: min(500px, 92vw);
+  background: #FDFFF8;
+  color: var(--navy);
+  box-shadow: 0 18px 48px rgba(7, 29, 101, .22);
+}
+
+dialog.fac-modal::backdrop {
+  background: rgba(7, 29, 101, .45);
+}
+
+.fac-modal-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 18px;
+  background: var(--navy);
+  color: #FAFEF1;
+}
+
+.fac-modal-head h2 {
+  font-size: 15px;
+  font-weight: 800;
+  color: #FAFEF1;
+}
+
+.fac-modal-close {
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, .25);
+  background: transparent;
+  color: #FAFEF1;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.fac-modal-close:hover {
+  background: rgba(255, 255, 255, .12);
+}
+
+.fac-modal-body {
+  padding: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.fac-profile-top {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.fac-profile-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px 16px;
+  margin: 0;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: #F3F7E8;
+  border: 1px solid var(--row);
+}
+
+.fac-profile-grid dt {
+  font-size: 10.5px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: .04em;
+  color: var(--muted);
+}
+
+.fac-profile-grid dd {
+  margin: 2px 0 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--navy);
+  font-variant-numeric: tabular-nums;
+}
+
+.fac-modal-foot {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 18px;
+  border-top: 1px solid var(--row);
+  background: #F8FBF0;
+  font-size: 12px;
+}
+
+@media (max-width: 1100px) {
+  .fac-kpis {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .fac-bento {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 640px) {
+  .fac-kpis {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .fac-tbl-wrap {
+    overflow-x: auto;
+  }
+  .fac-profile-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

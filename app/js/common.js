@@ -8,7 +8,7 @@ export const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&a
 
 // ===== roles =====
 export const ROLE_KEY = { 'Super Admin': 'super_admin', Admin: 'admin', Registrar: 'registrar', Cashier: 'cashier', Faculty: 'academic_staff' };
-export const ROLE_NAME = { super_admin: 'Super Admin', admin: 'Admin', registrar: 'Registrar', cashier: 'Cashier', academic_staff: 'Academic Staff' };
+export const ROLE_NAME = { super_admin: 'Super Admin', admin: 'Admin', registrar: 'Registrar', cashier: 'Cashier', academic_staff: 'Faculty' };
 export const PRIORITY = ['super_admin', 'admin', 'registrar', 'cashier', 'academic_staff'];
 export const SY = { id: -1, label: '', start: null };   // current school year, filled in by boot()
 
@@ -45,7 +45,7 @@ const NAV = {
     ['Finance', [['Payments / Transactions', 'View Only', 'finance.html'], ['Fee Plans', 'View Only', 'fee-plans.html'], ['Financial Holds', 'View Only', 'finance.html']]],
   ],
   academic_staff: [
-    DASHBOARD,
+    ['', [['Dashboard', '', 'faculty.html']]],
     ['Learners (Profile View Only)', [['Learner Search', '', 'learner-search.html'], ['Learner Profiles', 'View Only', 'learners.html']]],
   ],
   cashier: [
@@ -123,7 +123,7 @@ function mountShell() {
   $('#signout').addEventListener('click', async () => {
     const { data: { session } } = await sb.auth.getSession();
     if (session) await logAuth('LOGOUT', session.user.id);
-    await sb.auth.signOut(); location.replace('index.html?r=out');
+    await sb.auth.signOut({ scope: 'local' }); location.replace('index.html?r=out');
   });
   $('#globalSearch').addEventListener('keydown', (e) => {
     if (e.key === 'Enter' && e.target.value.trim()) location.href = 'learner-search.html?q=' + encodeURIComponent(e.target.value.trim());

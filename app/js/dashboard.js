@@ -309,7 +309,9 @@ const DASH = {
 };
 
 // ===== render =====
+
 async function renderDashboard(me, ctx) {
+  if (me.role === 'academic_staff') return location.replace('faculty.html');
   const def = DASH[me.role];
   const isAdmin = me.role === 'admin';
   $('#content').innerHTML = (isAdmin ? `<p class="muted dash-sub">${esc(def.sub())}</p>` : '') +

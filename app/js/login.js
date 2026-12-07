@@ -31,7 +31,7 @@ async function check(uid) {
 async function init() {
   const reason = new URLSearchParams(location.search).get('r');
   if (reason && REASONS[reason]) show(REASONS[reason], reason === 'out');
-
+  if (reason === 'out') { await sb.auth.signOut({ scope: 'local' }); return; }
   // already signed in with a valid account: skip the form
   const { data: { session } } = await sb.auth.getSession();
   if (session) {
