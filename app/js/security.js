@@ -1,9 +1,8 @@
-
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.45.4';
 import { boot, $, esc, ROLE_KEY, ROLE_NAME, PRIORITY, sb } from './common.js';
 import { SUPABASE_URL, SUPABASE_ANON_KEY } from './config.js';
 import { PAGE, kpis, pills, card, table, pager, wire, fmtDate, fetchAll, downloadCsv, audit, deny, fail, clean } from './schoolui.js';
-import { modal, opts, tag } from './modal.js';
+import { modal, opts, tag, peacNo } from './modal.js';
 
 
 const BLOCKED = [['super_admin', 'registrar'], ['super_admin', 'cashier']];
@@ -15,6 +14,54 @@ let me, roles = [], users = [], loaded = false, logs = [];
 const opt = { actions: [], tables: [] };
 
 const say = (t) => { const x = String(t ?? '').replace(/_/g, ' ').toLowerCase(); return x.charAt(0).toUpperCase() + x.slice(1); };
+// ===== readable audit log wording =====
+const ACT = {
+  LOGIN: ['Signed in', '{a} signed in.'],
+  LOGOUT: ['Signed out', '{a} signed out.'],
+  CREATE_USER: ['User added', '{a} added a new user: {t}.'],
+  UPDATE_USER: ['User edited', '{a} edited the account of {t}.'],
+  ACTIVATE_USER: ['User reactivated', '{a} reactivated the account of {t}.'],
+  DEACTIVATE_USER: ['User deactivated', '{a} deactivated the account of {t}.'],
+  GRANT_PEAC_ACCESS: ['PEAC access granted', '{a} granted PEAC access to {t}.'],
+  UPDATE_PEAC_ACCESS: ['PEAC access changed', '{a} changed the PEAC access of {t}.'],
+  REVOKE_PEAC_ACCESS: ['PEAC access revoked', '{a} revoked the PEAC access of {t}.'],
+  CREATE_PEAC_RECORD: ['PEAC record created', '{a} created PEAC record {t}.'],
+  UPDATE_PEAC_RECORD: ['PEAC record updated', '{a} updated PEAC record {t}.'],
+  CREATE_PEAC_ENTRY: ['PEAC file added', '{a} added a file to PEAC record {t}.'],
+  UPDATE_PEAC_ENTRY: ['PEAC file replaced', '{a} replaced a PEAC file: {t}.'],
+  CREATE_LOGIN_SLIDE: ['Login photo added', '{a} added a photo to the login slideshow.'],
+  REPLACE_LOGIN_SLIDE: ['Login photo replaced', '{a} replaced a photo in the login slideshow.'],
+  DELETE_LOGIN_SLIDE: ['Login photo deleted', '{a} deleted a photo from the login slideshow.'],
+  MOVE_LOGIN_SLIDE: ['Login photo reordered', '{a} changed the order of the login slideshow photos.'],
+  SHOW_LOGIN_SLIDE: ['Login photo shown', '{a} made a login slideshow photo visible.'],
+  HIDE_LOGIN_SLIDE: ['Login photo hidden', '{a} hid a login slideshow photo.'],
+  MOVE_PEAC_ENTRY: ['PEAC file moved', '{a} moved a PEAC file to another school year: {t}.'],
+  CREATE_LEARNER: ['Learner added', '{a} added the learner {t}.'],
+  UPDATE_LEARNER: ['Learner updated', '{a} updated the learner record of {t}.'],
+  VIEW_PROFILE: ['Profile viewed', '{a} viewed the profile of {t}.'],
+};
+const act = (a) => ACT[String(a ?? '').toUpperCase()];
+const actionLabel = (a) => act(a)?.[0] ?? say(a);
+const TABLE = { profiles: 'Users', login_slides: 'Login slideshow', peac_records: 'PEAC records', peac_entries: 'PEAC files', peac_access_grants: 'PEAC access', learners: 'Learners', auth: 'Sign-ins' };
+const FIELD = { is_active: 'Account status', full_name: 'Full name', employee_id: 'Employee ID', roles: 'Role', access_level: 'Access level',
+  expires_at: 'Expires', revoked_at: 'Access', peac_id: 'Applies to', granted_by: 'Granted by', certification_status: 'PEAC status',
+  valid_until: 'Valid until', renewal_due: 'Renewal due', remarks: 'Remarks', entry_title: 'File name', summary: 'Summary', drive_url: 'Drive link',
+  fname: 'First name', mname: 'Middle name', lname: 'Last name', suffix: 'Suffix', sex: 'Sex', birthdate: 'Date of birth', lrn: 'LRN', guardian: 'Guardian' };
+const HIDE = ['user_id', 'granted_at', 'added_by', 'added_at', 'sy_id'];   // already in the sentence, or just an internal id
+const nameOf = (id) => userOf(id)?.full_name ?? 'Unknown user';
+function fmtVal(k, v) {
+  if (k === 'revoked_at') return v ? 'Revoked' : 'Active';
+  if (k === 'expires_at') return v ? fmtDate(v) : 'No expiry';
+  if (k === 'is_active') return v ? 'Active' : 'Deactivated';
+  if (k === 'peac_id') return v ? peacNo(+v) : 'All PEAC records';
+  if (k === 'granted_by') return nameOf(v);
+  if (v == null || v === '') return '—';
+  if (Array.isArray(v)) return v.join(', ') || '—';
+  if (k === 'valid_until' || k === 'renewal_due' || k === 'birthdate' || /_at$/.test(k)) return fmtDate(v);
+  if (typeof v === 'boolean') return v ? 'Yes' : 'No';
+  if (typeof v === 'object') return JSON.stringify(v);
+  return String(v);
+}
 const when = (t) => (t ? new Date(t).toLocaleString('en-PH', { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' }) : '-');
 const byRank = (keys) => PRIORITY.filter((k) => keys.includes(k));
 const roleText = (u) => byRank(u?.keys ?? []).map((k) => ROLE_NAME[k]).join(', ') || 'No role';
@@ -152,22 +199,67 @@ async function auditPanel() {
   if (error) throw error;
   logs = data ?? [];
   const controls = `<input class="fld" id="q" type="search" placeholder="Search by user name" aria-label="Search by user name" value="${esc(S.who)}">` +
-    `<select class="fld" id="fa" aria-label="Action"><option value="">All actions</option>${opts(opt.actions.map((a) => [a, say(a)]), S.action)}</select>` +
-    `<select class="fld" id="ft" aria-label="Table"><option value="">All tables</option>${opts(opt.tables.map((t) => [t, t]), S.tbl)}</select>` +
+    `<select class="fld" id="fa" aria-label="Action"><option value="">All actions</option>${opts(opt.actions.map((a) => [a, actionLabel(a)]), S.action)}</select>` +
+    `<select class="fld" id="ft" aria-label="Table"><option value="">All tables</option>${opts(opt.tables.map((t) => [t, TABLE[t] ?? t]), S.tbl)}</select>` +
     `<label class="inl">From <input class="fld" id="df" type="date" value="${esc(S.from)}"></label><label class="inl">To <input class="fld" id="dt" type="date" value="${esc(S.to)}"></label>` +
     '<button class="btn sm" type="button" data-act="csv">Export CSV</button>';
   return kpis([{ l: 'Events today', v: today.toLocaleString(), s: 'Since midnight' }, { l: 'Last 7 days', v: week.toLocaleString(), s: 'All users' }, { l: 'All events', v: all.toLocaleString(), s: 'Read only' }]) +
     card('Audit Logs', 'Every recorded action, newest first. Logs cannot be edited or deleted', controls,
       table([['When', (l) => esc(when(l.created_at))],
         ['User', (l) => (l.user_id ? `<b>${esc(userOf(l.user_id)?.full_name ?? 'Unknown user')}</b><br><span class="muted">${esc(roleText(userOf(l.user_id)))}</span>` : '<b>System</b>')],
-        ['Action', (l) => tag(say(l.action), kind(l.action))],
+        ['Action', (l) => tag(actionLabel(l.action), kind(l.action))],
         ['Details', (l) => `<button class="act" type="button" data-act="log" data-i="${logs.indexOf(l)}">View</button>`]], logs, 'No log entries match these filters.') + pager(S.page, total ?? 0));
 }
 
-function showLog(l) {
-  const j = (v) => `<pre style="white-space:pre-wrap;word-break:break-word;margin:0;font-size:12px;max-height:180px;overflow:auto">${v == null ? '-' : esc(JSON.stringify(v, null, 2))}</pre>`;
-  modal('Log details', `<p class="muted">${esc(say(l.action))} on ${esc(l.table_affected ?? '-')}, record ${esc(l.record_id ?? '-')}<br>${esc(when(l.created_at))} by ${esc(userOf(l.user_id)?.full_name ?? 'System')}</p>` +
-    `<b>Before</b>${j(l.old_value)}<b>After</b>${j(l.new_value)}`, async () => {}, 'Close', true);
+async function targetOf(l) {   // who or what the log entry is about, in words
+  const a = String(l.action ?? '').toUpperCase(), t = l.table_affected, id = l.record_id;
+  const nv = l.new_value ?? {}, ov = l.old_value ?? {};
+  try {
+    if (t === 'profiles') return userOf(id)?.full_name ?? nv.full_name ?? ov.full_name ?? 'a user';
+    if (t === 'peac_access_grants') {
+      let uid = a === 'GRANT_PEAC_ACCESS' ? id : (nv.user_id ?? ov.user_id);
+      if (!uid) { const { data } = await sb.from('peac_access_grants').select('user_id').eq('grant_id', id).maybeSingle(); uid = data?.user_id; }
+      return uid ? nameOf(uid) : 'a user';
+    }
+    if (t === 'peac_records') return peacNo(+id);
+    if (t === 'peac_entries') {
+      if (a === 'CREATE_PEAC_ENTRY') return peacNo(+id);
+      const { data } = await sb.from('peac_entries').select('entry_title,peac_id').eq('entry_id', id).maybeSingle();
+      return data ? `"${data.entry_title}" (${peacNo(data.peac_id)})` : 'a file';
+    }
+    if (t === 'learners') {
+      const { data } = await sb.from('learners').select('fname,lname,lrn').eq('learner_id', id).maybeSingle();
+      return data ? `${data.fname} ${data.lname} (LRN ${data.lrn})` : `learner ${id}`;
+    }
+  } catch { /* fall through to the generic wording */ }
+  return `record ${id ?? '-'}`;
+}
+
+async function showLog(l) {
+  const [title, text] = act(l.action) ?? [say(l.action), '{a} performed this action on {t}.'];
+  const target = await targetOf(l);
+  const actor = l.user_id ? `<b>${esc(nameOf(l.user_id))}</b> <span class="muted">(${esc(roleText(userOf(l.user_id)))})</span>` : '<b>System</b>';
+  const sentence = text.replace('{a}', () => actor).replace('{t}', () => `<b>${esc(target)}</b>`);
+  const line = (label, html) => `<div style="display:flex;gap:10px;padding:5px 0;border-bottom:1px solid rgba(0,0,0,.08)"><span class="muted" style="min-width:140px">${esc(label)}</span><span>${html}</span></div>`;
+  const lab = (k) => FIELD[k] ?? say(k);
+  const ov = l.old_value, nv = l.new_value, isObj = (v) => v && typeof v === 'object';
+  let heading = '', body = '';
+  if (isObj(ov) && isObj(nv)) {
+    const keys = [...new Set([...Object.keys(ov), ...Object.keys(nv)])].filter((k) => !HIDE.includes(k) && JSON.stringify(ov[k]) !== JSON.stringify(nv[k]));
+    heading = 'What changed';
+    body = keys.map((k) => line(lab(k), `${esc(fmtVal(k, ov[k]))} &rarr; <b>${esc(fmtVal(k, nv[k]))}</b>`)).join('') || '<p class="muted">No field values changed.</p>';
+  } else if (isObj(nv)) {
+    const keys = Object.keys(nv).filter((k) => !HIDE.includes(k) && ((nv[k] != null && nv[k] !== '') || k === 'peac_id' || k === 'expires_at'));
+    heading = 'Details saved';
+    body = keys.map((k) => line(lab(k), esc(fmtVal(k, nv[k])))).join('');
+  }
+  const j = (v) => `<pre style="white-space:pre-wrap;word-break:break-word;margin:4px 0 8px;font-size:12px;max-height:160px;overflow:auto">${v == null ? '-' : esc(JSON.stringify(v, null, 2))}</pre>`;
+  modal(title,
+    `<p style="margin:0 0 4px">${sentence}</p><p class="muted" style="margin:0 0 12px">${esc(when(l.created_at))}</p>` +
+    (heading ? `<b>${heading}</b>${body}` : '') +
+    `<details style="margin-top:14px"><summary class="muted" style="cursor:pointer">Technical details</summary>` +
+    `<p class="muted">Table: ${esc(l.table_affected ?? '-')} &middot; Record: ${esc(l.record_id ?? '-')}</p><b>Before</b>${j(ov)}<b>After</b>${j(nv)}</details>`,
+    async () => {}, 'Close', true);
 }
 
 async function exportCsv() {

@@ -4,10 +4,10 @@ import { audit } from './schoolui.js';
 import { modal, opts } from './modal.js';
 
 const PAGE = document.body.dataset.page;                // 'search' or 'all'
-const READERS = ['super_admin', 'admin', 'registrar'];   // roles allowed to read the learners table (RLS)
+const READERS = ['super_admin', 'admin', 'registrar', 'academic_staff'];   // roles allowed to read the learners table (RLS)
 const SIZE = 25;
 let me;
-const isReg = () => me?.role === 'registrar';   // the Registrar is the only role that can add and edit learners
+const isReg = () => ['registrar', 'super_admin'].includes(me?.role);   // Registrar and Super Admin can add and edit learners
 const CACHE = {};                                        // learner_id -> { l, en, docs }
 const OPEN_DOC = /missing|return/i;                      // document statuses that count as "missing"
 
@@ -30,7 +30,7 @@ const peso = (n) => new Intl.NumberFormat('en-PH', { style: 'currency', currency
 const debounce = (fn, ms = 250) => { let t; return (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); }; };
 const msg = (t) => `<span class="muted">${t}</span>`;
 const note = (t) => (isReg() ? '' : `<div class="note">${esc(t)}</div>`);
-const NOTE_FULL = 'Read-only access to full learner records. Creating and editing is handled by the Registrar.';
+const NOTE_FULL = 'Read-only access to full learner records. Creating and editing is handled by the Registrar and Super Admin.';
 
 // ===== Registrar: add and edit learner =====
 const SEXES = ['Female', 'Male'];

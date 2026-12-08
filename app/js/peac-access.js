@@ -9,7 +9,7 @@ const S = { show: 'active', q: '' };
 let me, users = new Map(), grants = [];
 
 const rolesOf = (id) => users.get(id)?.roles ?? [];
-const can = (id) => me.role === 'super_admin' || (me.role === 'registrar' && rolesOf(id).length > 0 && rolesOf(id).every((r) => MANAGEABLE.includes(r)));
+const can = (id) => me.role === 'super_admin' || (['registrar', 'admin'].includes(me.role) && rolesOf(id).length > 0 && rolesOf(id).every((r) => MANAGEABLE.includes(r)));
 const stateOf = (g) => (g.revoked_at ? 'Revoked' : g.expires_at && new Date(g.expires_at) < new Date() ? 'Expired' : 'Active');
 const roleText = (id) => rolesOf(id).map((r) => ROLE_NAME[r]).join(', ') || '-';
 const endOfDay = (v) => (v ? new Date(v + 'T23:59:59').toISOString() : null);
@@ -47,7 +47,7 @@ async function draw() {
       return `<span class="acts"><button class="pbtn" type="button" data-act="edit" data-id="${g[G.id]}">Change</button>` +
         (stateOf(g) === 'Active' ? `<button class="pbtn danger" type="button" data-act="revoke" data-id="${g[G.id]}">Revoke</button>` : '') + '</span>';
     };
-    const foot = me.role === 'super_admin' ? 'Super Admin can manage grants for any role.' : 'The Registrar can manage grants for Cashier and Academic Staff only.';
+    const foot = me.role === 'super_admin' ? 'Super Admin can manage grants for any role.' : `The ${ROLE_NAME[me.role]} can manage grants for Cashier and Academic Staff only.`;
     $('#content').innerHTML = head + card('PEAC Access Grants', 'Who can open PEAC records outside their default role', controls,
       table([['User', (g) => `<b>${esc(users.get(g.user_id)?.name ?? 'Unknown user')}</b>`], ['Role', (g) => esc(roleText(g.user_id))], ['Applies to', (g) => esc(g[G.peac] ? peacNo(g[G.peac]) : 'All records')],
         ['Level', (g) => tag(g.access_level, g.access_level === 'Edit' ? 'lblue' : 'dim')], ['Granted', (g) => fmtDate(g.granted_at)],
@@ -74,6 +74,10 @@ async function newGrant() {
     async (f) => {
       const e = f.elements, uid = e.usr.value;
       if (!can(uid)) throw new Error('You cannot grant access to this role.');
+      const { data: ex, error: exErr } = await sb.from(G.table).select(G.id).eq('user_id', uid).is('revoked_at', null)
+        .or(`expires_at.is.null,expires_at.gte.${new Date().toISOString()}`).limit(1);
+      if (exErr) throw exErr;
+      if (ex?.length) throw new Error('This user already has active access. Use Change or Revoke on their existing grant instead.');
       const row = { user_id: uid, access_level: e.lvl.value, granted_at: new Date().toISOString(), expires_at: endOfDay(e.exp.value), [G.peac]: e.rec.value ? +e.rec.value : null };
       if (G.by) row[G.by] = me.id;
       const { error } = await sb.from(G.table).insert(row);
@@ -105,6 +109,6 @@ async function revoke(g) {
 
 boot(async (user) => {
   me = user;
-  if (!['super_admin', 'registrar'].includes(me.role)) return deny();
+  if (!['super_admin', 'admin', 'registrar'].includes(me.role)) return deny();
   await draw();
 }, { search: false });

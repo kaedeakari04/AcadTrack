@@ -44,6 +44,23 @@ async function init() {
   }
 }
 
+// Photo slideshow behind the brand panel. Photos are managed in Settings > Login Slideshow.
+async function loadSlides() {
+  const panel = document.querySelector('.panel'), box = $('#slides');
+  if (!panel || !box || !panel.offsetParent) return;   // no panel on small screens
+  const { data, error } = await sb.from('login_slides').select('image_path').eq('is_active', true).order('sort_order').order('slide_id');
+  if (error || !data?.length) return;
+  const urls = data.map((r) => sb.storage.from('login-slides').getPublicUrl(r.image_path).data.publicUrl);
+  urls.forEach((u) => { new Image().src = u; });
+  box.innerHTML = urls.map((u) => `<div class="slide" style='background-image:url("${u}")'></div>`).join('');
+  const slides = [...box.children];
+  slides[0].classList.add('on');
+  panel.classList.add('has-slides');
+  if (slides.length < 2 || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  let i = 0;
+  setInterval(() => { slides[i].classList.remove('on'); i = (i + 1) % slides.length; slides[i].classList.add('on'); }, 6000);
+}
+
 toggle.addEventListener('click', () => {
   const on = password.type === 'password';
   password.type = on ? 'text' : 'password';
@@ -79,4 +96,5 @@ form.addEventListener('submit', async (e) => {
   }
 });
 
+loadSlides().catch(() => {});
 init();
