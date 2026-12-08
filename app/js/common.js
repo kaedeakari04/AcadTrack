@@ -10,8 +10,8 @@ export const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&a
 export const ROLE_KEY = { 'Super Admin': 'super_admin', Admin: 'admin', Registrar: 'registrar', Cashier: 'cashier', Faculty: 'academic_staff', 'Academic Staff': 'academic_staff' };
 export const ROLE_NAME = { super_admin: 'Super Admin', admin: 'Admin', registrar: 'Registrar', cashier: 'Cashier', academic_staff: 'Faculty' };
 export const PRIORITY = ['super_admin', 'admin', 'registrar', 'cashier', 'academic_staff'];
-// One role per account. Faculty lands on faculty.html; other roles land on dashboard.html.
-export const landing = (role) => (role === 'academic_staff' ? 'faculty.html' : 'dashboard.html');
+// One role per account. Every role lands on dashboard.html.
+export const landing = () => 'dashboard.html';
 export const SY = { id: -1, label: '', start: null };   // current school year, filled in by boot()
 
 export async function logAuth(action, uid, detail = null) {
@@ -25,7 +25,7 @@ const DASHBOARD = ['', [['Dashboard', '', 'dashboard.html']]];
 const NAV = {
   super_admin: [
     DASHBOARD,
-    ['Learners', [['Learner Search', '', 'learner-search.html'], ['All Learners', 'View Only', 'learners.html']]],
+    ['Learners', [['Learner Search', '', 'learner-search.html'], ['All Learners', '', 'learners.html']]],
     ['School', [['Enrollment', 'View Only', 'enrollment.html'], ['School Forms', 'View Only', 'forms.html'], ['Documents', 'View Only', 'documents.html'], ['Completeness & Alerts', 'School-wide', 'school.html'], ['Reports', 'All Reports', 'reports.html']]],
     ['PEAC', [['PEAC Records', '', 'peac.html'], ['PEAC Access', '', 'peac-access.html']]],
     ['Finance', [['Transactions', '', 'finance.html'], ['Fee Plans', '', 'fee-plans.html'], ['Financial Holds', '', 'financial-holds.html']]],
@@ -35,7 +35,7 @@ const NAV = {
     DASHBOARD,
     ['Learners', [['Learner Search', '', 'learner-search.html'], ['All Learners', 'View Only', 'learners.html']]],
     ['School', [['Enrollment', 'View Only', 'enrollment.html'], ['School Forms', 'View Only', 'forms.html'], ['Documents', 'Review & View', 'documents.html'], ['Completeness & Alerts', 'School-wide', 'school.html'], ['Reports', 'All Reports', 'reports.html'], ['Settings', 'View Only', 'settings.html']]],
-    ['PEAC', [['PEAC Records', '', 'peac.html']]],
+    ['PEAC', [['PEAC Records', '', 'peac.html'], ['PEAC Access', 'Cashier & Academic Staff Grants', 'peac-access.html']]],
     ['Finance', [['Payments', 'View Only', 'finance.html'], ['Fee Plans', 'View Only', 'fee-plans.html'], ['Financial Holds', 'View Only', 'financial-holds.html']]],
   ],
   registrar: [
@@ -46,7 +46,7 @@ const NAV = {
     ['Finance', [['Payments / Transactions', 'View Only', 'finance.html'], ['Fee Plans', 'View Only', 'fee-plans.html'], ['Financial Holds', 'View Only', 'financial-holds.html']]],
   ],
   academic_staff: [
-    ['', [['Dashboard', '', 'faculty.html']]],
+    ['', [['Dashboard', '', 'dashboard.html']]],
     ['Learners (Profile View Only)', [['Learner Search', '', 'learner-search.html'], ['Learner Profiles', 'View Only', 'learners.html']]],
   ],
   cashier: [
@@ -171,9 +171,6 @@ export async function boot(render, { refresh = 0, search = true } = {}) {
 
   const sy = await sb.from('school_years').select('sy_id,yr_label,start_date').eq('is_current', true).maybeSingle();
   Object.assign(SY, { id: sy.data?.sy_id ?? -1, label: sy.data?.yr_label ?? '', start: sy.data?.start_date ?? null });
-
-  // Route Faculty / Academic Staff from dashboard.html to their dedicated dashboard
-  if (myRoles[0] === 'academic_staff' && location.pathname.split('/').pop() === 'dashboard.html') return location.replace(landing('academic_staff'));
 
   $('#app').hidden = false;
   $('#avatar').textContent = prof.full_name.split(' ').map((w) => w[0]).join('').slice(0, 2).toUpperCase();

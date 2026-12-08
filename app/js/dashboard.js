@@ -89,10 +89,8 @@ const DASH = {
   super_admin: {
     sub: () => `School-wide overview · School Year ${SY.label}`,
     kpis: async () => {
-      // First three boxes show no numbers for now. Set to true once the learners, enrollments
-      // and grade_completeness data are ready.
-      const SHOW_TOP_NUMBERS = false;
-      let top = [['Total learners', '—', 'Across Grades 7-12'], ['Enrolled this school year', '—', 'Still pending'],
+      const SHOW_TOP_NUMBERS = true;
+      let top = [['Total learners', '—', 'All grade levels'], ['Enrolled this school year', '—', 'Still pending'],
         ['Records complete', '—', 'School-wide average']];
       if (SHOW_TOP_NUMBERS) {
         const [total, enrolled, pending, comp] = await Promise.all([
@@ -101,7 +99,7 @@ const DASH = {
           count('enrollments', (q) => q.eq('sy_id', SY.id).eq('enrollment_status', S.enroll.pending)),
           completeness(),
         ]);
-        top = [['Total learners', num(total), 'Across Grades 7-12'], ['Enrolled this school year', num(enrolled), `${num(pending)} still pending`],
+        top = [['Total learners', num(total), 'All grade levels'], ['Enrolled this school year', num(enrolled), `${num(pending)} still pending`],
           ['Records complete', comp.avg + '%', 'School-wide average']];
       }
       const [alerts, holds] = await Promise.all([
@@ -241,14 +239,15 @@ const DASH = {
   academic_staff: {
     sub: () => 'Learner profiles and your PEAC access',
     kpis: async (me, ctx) => {
-      const viewed = await count('audit_logs', (q) => q.eq('user_id', me.id).eq('action', 'view_profile').gte('created_at', daysAgo(7)));
-      const out = [['Profiles viewed this week', num(viewed), 'View only']];
+      const n = (v) => (v == null ? '—' : num(v));
+      const viewed = await count('audit_logs', (q) => q.eq('user_id', me.id).eq('action', 'view_profile').gte('created_at', daysAgo(7))).catch(() => null);
+      const out = [['Profiles viewed this week', n(viewed), 'View only']];
       if (ctx.grant) {
         const [open, added] = await Promise.all([
-          count('peac_records'),
-          count('peac_entries', (q) => q.gte('added_at', daysAgo(7))),
+          count('peac_records').catch(() => null),
+          count('peac_entries', (q) => q.gte('added_at', daysAgo(7))).catch(() => null),
         ]);
-        out.push(['PEAC records you can open', num(open), 'Through your access grant'], ['PEAC entries added', num(added), 'This week']);
+        out.push(['PEAC records you can open', n(open), 'Through your access grant'], ['PEAC entries added', n(added), 'This week']);
       }
       return out;
     },
@@ -308,13 +307,39 @@ const DASH = {
   },
 };
 
+// ===== welcome banner (same on every role's dashboard; styles come from faculty.css) =====
+if (!document.getElementById('heroCss')) {
+  const l = document.createElement('link');
+  l.id = 'heroCss'; l.rel = 'stylesheet'; l.href = './css/faculty.css';
+  document.head.appendChild(l);
+}
+const HIC = {
+  eye: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>',
+  shield: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l7 3v6c0 4.5-3 7.8-7 9-4-1.2-7-4.5-7-9V6l7-3z"/><path d="M9.5 12.2l1.8 1.8 3.6-3.8"/></svg>',
+};
+const peacPill = (ctx) => (ctx.grant ? (ctx.canEditPeac ? 'PEAC: View & Edit' : 'PEAC: View Only') : 'PEAC: Standard');
+const HERO_PILLS = {
+  super_admin: () => ['Learners: View & Edit', 'PEAC: Full Access'],
+  admin: () => ['Learners: View Only', 'PEAC: View & Edit'],
+  registrar: () => ['Learners: View & Edit', 'PEAC: Records & Access'],
+  academic_staff: (ctx) => ['Profile View Only', peacPill(ctx)],
+  cashier: (ctx) => ['Learners: Limited View', ctx.grant ? peacPill(ctx) : 'Finance Access'],
+};
+const hero = (me, ctx) => {
+  const [a, b] = HERO_PILLS[me.role](ctx);
+  const first = (me.full_name || '').split(' ')[0] || ROLE_NAME[me.role];
+  return `<section class="fac-hero"><div><h1>Welcome back, ${esc(first)}</h1>` +
+    `<p>${esc(ROLE_NAME[me.role])} workspace · ${SY.label ? 'School Year ' + esc(SY.label) : 'Current School Year'}</p></div>` +
+    `<div class="fac-badges"><span class="fac-pill">${HIC.eye} ${esc(a)}</span>` +
+    `<span class="fac-pill ${b === 'PEAC: Standard' ? '' : 'accent'}">${HIC.shield} ${esc(b)}</span></div></section>`;
+};
+
 // ===== render =====
 
 async function renderDashboard(me, ctx) {
-  if (me.role === 'academic_staff') return location.replace('faculty.html');
   const def = DASH[me.role];
   const isAdmin = me.role === 'admin';
-  $('#content').innerHTML = (isAdmin ? `<p class="muted dash-sub">${esc(def.sub())}</p>` : '') +
+  $('#content').innerHTML = hero(me, ctx) +
     `<section class="kpis" id="kpis"></section><section class="grid${isAdmin ? ' dash' : ''}" id="panels"></section>`;
 
   $('#kpis').innerHTML = '<div class="card"><span class="muted">Loading…</span></div>';
@@ -346,7 +371,7 @@ function wireFinder(me) {
         .or(`lrn.ilike.%${q}%,fname.ilike.%${q}%,lname.ilike.%${q}%`).limit(6);
       if (error) { out.innerHTML = `<span class="err">${esc(error.message)}</span>`; return; }
       out.innerHTML = data.map((l) => `<div class="item"><div><b>${esc(name(l))}</b><br><span>${esc(klass(l))} · LRN ${esc(l.lrn)}</span></div>
-        <i><a href="profile.html?id=${l.learner_id}" data-id="${l.learner_id}">Open</a></i></div>`).join('') || 'No learner found.';
+        <i><a href="learner-search.html?id=${l.learner_id}" data-id="${l.learner_id}">Open</a></i></div>`).join('') || 'No learner found.';
       out.querySelectorAll('a[data-id]').forEach((a) => a.addEventListener('click', () =>
         sb.from('audit_logs').insert({ user_id: me.id, action: 'view_profile', table_affected: 'learners', record_id: String(a.dataset.id) })));
     }, 250);

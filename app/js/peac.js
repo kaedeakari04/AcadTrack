@@ -18,6 +18,31 @@ const statusList = (cur) => (cur && !STATUSES.includes(cur) ? [...STATUSES, cur]
 const viewNote = '<p class="muted">View only. Ask the Registrar or Super Admin if you need edit access.</p>';
 const ymd = (ms) => new Date(ms).toISOString().slice(0, 10);
 
+// Quick links: every Google Drive link added to a PEAC record, grouped by school year (newest year first, duplicates hidden)
+const quick = new Map();   // entry_id -> link row (with its school year), for the Move dialog
+const quickLinks = (list, recs) => {
+  quick.clear();
+  const syOf = Object.fromEntries((recs ?? []).map((r) => [r[T.id], r[T.sy]]));
+  const seen = new Set(), by = new Map();
+  for (const r of list ?? []) {
+    if (!isHttps(r.drive_url) || seen.has(r.drive_url)) continue;
+    seen.add(r.drive_url);
+    const k = syOf[r[T.id]] ?? 0;
+    quick.set(String(r[T.entId]), { ...r, sy: k });
+    if (!by.has(k)) by.set(k, []);
+    by.get(k).push(r);
+  }
+  const order = [...years.map((y) => y.sy_id).filter((id) => by.has(id)), ...(by.has(0) ? [0] : [])];
+  const row = (r) => `<div class="file"><div><b>${esc(r.entry_title)}</b><span>${esc(r.peac_id ? peacNo(r.peac_id) + ' | ' : '')}added ${esc(fmtDate(r.added_at))}</span></div>` +
+    `<span class="acts"><a href="${esc(r.drive_url)}" target="_blank" rel="noopener">Open in Drive</a>` +
+    `${canEdit ? `<button class="act" type="button" data-act="movelink" data-id="${r[T.entId]}">Move to year</button>` : ''}</span></div>`;
+  const groups = order.map((k) => `<details ${k === S.sy ? 'open' : ''} style="border-top:1px solid rgba(0,0,0,.08);padding:8px 0">` +
+    `<summary style="cursor:pointer"><b>${k ? 'School year ' + esc(yl(k)) : 'No school year'}</b> <span class="muted">&middot; ${by.get(k).length} link${by.get(k).length === 1 ? '' : 's'}</span></summary>` +
+    by.get(k).map(row).join('') + '</details>').join('');
+  return card('Quick links', 'Google Drive links, grouped by school year', canEdit ? '<button class="btn solid sm" type="button" data-act="quicklink">+ Add link</button>' : '',
+    `<div class="files">${groups || '<p class="empty">No Drive links yet.</p>'}</div>`);
+};
+
 async function list() {
   const today = ymd(Date.now()), soon = ymd(Date.now() + 30 * 864e5);
   const cnt = async (f = (q) => q) => (await f(sb.from(T.rec).select(T.id, { count: 'exact', head: true }).eq(T.sy, S.sy))).count ?? 0;
@@ -25,7 +50,9 @@ async function list() {
   if (S.status) q = q.eq(T.status, S.status);
   const digits = S.q.replace(/\D/g, '').slice(0, 9);          
   if (digits) q = q.eq(T.id, +digits);
-  const [{ data, count: total, error }, all, sub, due] = await Promise.all([q, cnt(), cnt((x) => x.eq(T.status, 'Submitted')), cnt((x) => x.gte(T.due, today).lte(T.due, soon))]);
+  const [{ data, count: total, error }, all, sub, due, recent, recRows] = await Promise.all([q, cnt(), cnt((x) => x.eq(T.status, 'Submitted')), cnt((x) => x.gte(T.due, today).lte(T.due, soon)),
+    sb.from(T.ent).select('entry_id,entry_title,drive_url,added_at,peac_id').order('added_at', { ascending: false }).limit(500),
+    sb.from(T.rec).select(`${T.id},${T.sy}`).limit(2000)]);
   if (error) throw error;
   const rows = data ?? [], tally = {};
   if (rows.length) {
@@ -38,6 +65,7 @@ async function list() {
   const add = canEdit ? '<button class="btn solid sm" type="button" data-act="new">+ New record</button>' : '';
   return kpis([{ l: 'PEAC records', v: all.toLocaleString(), s: `School Year ${yl(S.sy)}` }, { l: 'Open for review', v: sub.toLocaleString(), s: 'Submitted' },
     { l: 'Renewal due in 30 days', v: due.toLocaleString(), s: 'Renew or let them lapse' }]) +
+    quickLinks(recent?.data, recRows?.data) +
     card('PEAC Records', canEdit ? 'View and edit PEAC records' : 'View PEAC records', find + sel + yearSelect(years, S.sy) + add,
       table([['Record no.', (r) => `<b>${esc(peacNo(r[T.id]))}</b>`], ['PEAC status', (r) => st(r[T.status])], ['Files', (r) => `${tally[r[T.id]] || 0} Files`],
         ['Valid until', (r) => fmtDate(r[T.until])], ['Renewal due', (r) => fmtDate(r[T.due])],
@@ -80,6 +108,8 @@ async function draw() {
       if (a === 'back') { S.open = null; draw(); }
       if (a === 'new') newRecord();
       if (a === 'newentry') entryDialog();
+      if (a === 'quicklink') quickLinkDialog();
+      if (a === 'movelink') moveLinkDialog(quick.get(d.id));
       if (a === 'edit') entryDialog(entries.get(d.id));
     },
   });
@@ -111,6 +141,60 @@ function newRecord() {
       await audit(me, 'CREATE_PEAC_RECORD', T.rec, data[T.id], null, row);
       S.sy = row[T.sy]; S.open = String(data[T.id]); await draw();
     }, 'Create record');
+}
+
+async function quickLinkDialog() {
+  modal('Add Drive link',
+    `<label>School year<select class="fld" name="sy">${opts(years.map((y) => [y.sy_id, y.yr_label]), S.sy)}</select></label>
+     <p class="muted">The link is filed under that school year's latest PEAC record. A record is created if the year has none.</p>
+     <label>File name<input class="fld" name="ttl" required></label>
+     <label>Summary (optional)<input class="fld" name="sum"></label>
+     <label>Drive link<input class="fld" name="url" type="url" required placeholder="https://"></label>`,
+    async (f) => {
+      const e = f.elements, url = e.url.value.trim(), sy = +e.sy.value;
+      if (!isHttps(url)) throw new Error('The link must start with https://');
+      const found = await sb.from(T.rec).select(T.id).eq(T.sy, sy).order(T.id, { ascending: false }).limit(1);
+      if (found.error) throw found.error;
+      let pid = found.data?.[0]?.[T.id];
+      if (pid == null) {
+        const row = { [T.sy]: sy, [T.status]: STATUSES[0], [T.until]: null, [T.due]: null, [T.note]: null };
+        const { data, error } = await sb.from(T.rec).insert(row).select(T.id).single();
+        if (error) throw error;
+        pid = data[T.id];
+        await audit(me, 'CREATE_PEAC_RECORD', T.rec, pid, null, row);
+      }
+      const ins = { entry_title: e.ttl.value.trim(), summary: e.sum.value.trim() || null, drive_url: url, [T.id]: +pid, added_by: me.id, added_at: new Date().toISOString() };
+      const { error } = await sb.from(T.ent).insert(ins);
+      if (error) throw error;
+      await audit(me, 'CREATE_PEAC_ENTRY', T.ent, pid, null, ins);
+      await draw();
+    }, 'Add link');
+}
+
+function moveLinkDialog(row) {
+  if (!row) return;
+  modal('Move link to another school year',
+    `<p class="muted"><b>${esc(row.entry_title)}</b><br>Now filed under ${row.sy ? 'School year ' + esc(yl(row.sy)) : 'no school year'}</p>
+     <label>Move to school year<select class="fld" name="sy">${opts(years.map((y) => [y.sy_id, y.yr_label]), row.sy)}</select></label>
+     <p class="muted">The link moves to that year's latest PEAC record. A record is created if the year has none.</p>`,
+    async (f) => {
+      const sy = +f.elements.sy.value;
+      if (sy === row.sy) throw new Error('This link is already filed under that school year.');
+      const found = await sb.from(T.rec).select(T.id).eq(T.sy, sy).order(T.id, { ascending: false }).limit(1);
+      if (found.error) throw found.error;
+      let pid = found.data?.[0]?.[T.id];
+      if (pid == null) {
+        const rec = { [T.sy]: sy, [T.status]: STATUSES[0], [T.until]: null, [T.due]: null, [T.note]: null };
+        const { data, error } = await sb.from(T.rec).insert(rec).select(T.id).single();
+        if (error) throw error;
+        pid = data[T.id];
+        await audit(me, 'CREATE_PEAC_RECORD', T.rec, pid, null, rec);
+      }
+      const { error } = await sb.from(T.ent).update({ [T.id]: +pid }).eq(T.entId, row[T.entId]);
+      if (error) throw error;
+      await audit(me, 'MOVE_PEAC_ENTRY', T.ent, row[T.entId], { [T.id]: row[T.id] }, { [T.id]: +pid });
+      await draw();
+    }, 'Move link');
 }
 
 function entryDialog(row) {
