@@ -1,0 +1,17 @@
+{
+  "name": "acadtrack",
+  "version": "1.0.0",
+  "description": "A web-based student records digitization and PEAC file tracking system",
+  "scripts": {
+    "test": "echo \"No tests specified\" && exit 0"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/kaedeakari04/AcadTrack.git"
+  },
+  "author": "Samantha Jurrien J. Calimoso and Angelie Nicole A. Iranzo",
+  "license": "ISC",
+  "dependencies": {
+    "@vercel/analytics": "^1.3.1"
+  }
+}
